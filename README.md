@@ -6,9 +6,9 @@ Everyone gets a topic, like *Countries in Africa* or *Compound words with "sun"*
 
 ## Rules
 
-- **Turns go around the circle.** Each turn has a timer (5–20 s, set by the host).
+- **Turns go around the circle.** Each turn has a timer: 11 s by default, and the host can set anything from 3 to 30 s.
 - **Wrong or repeated answers** don't count. Keep trying until the timer runs out.
-- **Topic switch:** after 2 supernovas, or after the host's max turns per topic, a new topic starts. The recap shows popular answers nobody said, plus one rare one.
+- **Topic switch:** once someone loses a heart, the topic changes when the turn comes back around to them. It also changes after the host's max turns per topic (30 by default). The recap shows popular answers nobody said, plus one rare one.
 - **Rarity points:** every answer has a rarity tier.
 
   | Tier | Points |
@@ -19,7 +19,7 @@ Everyone gets a topic, like *Countries in Africa* or *Compound words with "sun"*
   | Epic | 5 |
   | Legendary | 8 |
 
-- **Fuel bar:** points fill your fuel bar. Each time it reaches 10 you get a bonus ❤️ (up to starting hearts + 2).
+- **Fuel bar:** points fill your fuel bar. Each time it fills you get a bonus ❤️ (up to starting hearts + 2). The host picks the size: 20, 30 (default), 40 or 60 points.
 - **Last critter floating wins.**
 
 ## Made for phones: the keyboard never covers the game
@@ -35,6 +35,7 @@ On iPhone, Safari normally keeps the page full height when the keyboard opens an
 
 `data/topics.json` is built from open data by `scripts/build-db.mjs`:
 
+- **Size:** about 275 topics and 80,000+ answers; most topics have 100+ accepted answers, and word topics have hundreds or thousands.
 - **[Wikidata](https://www.wikidata.org)** (CC0) supplies the knowledge topics: countries, capitals, Pokémon, constellations, Pixar films, US presidents and more. An answer's rarity comes from how many Wikipedia language editions have an article on it: the most-covered 30 % are *Common* and the least-covered 5 % are *Legendary*. Wikidata's alternative names are accepted too, so "USA" counts for United States. For people, a surname on its own also counts.
 - **Word topics** check answers against [word-list](https://github.com/sindresorhus/word-list) (MIT). Rarity comes from word frequency in [FrequencyWords](https://github.com/hermitdave/FrequencyWords) (CC-BY-SA 4.0).
 
@@ -45,9 +46,9 @@ On iPhone, Safari normally keeps the page full height when the keyboard opens an
 3. **Other languages:** each answer's name in 11 other languages, with Russian and Ukrainian written in Latin letters (Москва becomes "moskva"). So *moskva*, *München* and *Lisboa* all count.
 4. **Sounds-alike spellings:** c/k, ph/f, w/v, z/s, double letters and silent h all count as the same sound. So *moscva* gets Moscow and *filipines* gets the Philippines.
 5. **One distinctive word of a title or character name** (movies, characters, games, songs): "Endgame" gets Avengers: Endgame.
-6. **Typos:** 1 typo allowed from 4 letters, 2 from 7, 3 from 12. Swapped letters count as one typo ("Frnace").
+6. **Typos:** 1 typo allowed from 4 letters, 2 from 9, 3 from 14. Swapped letters count as one typo ("Frnace").
 
-A guess that could be two different answers is rejected. Word topics need the exact spelling.
+If a typo could match two answers, the more popular one wins. Word topics only forgive one typo, and only in words of 6+ letters.
 
 **Adding topics:** add an entry to `scripts/topics.mjs`. Then run:
 

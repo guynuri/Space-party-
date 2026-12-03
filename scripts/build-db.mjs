@@ -92,6 +92,42 @@ function foreignLabels(qids) {
   return labelCache;
 }
 
+// The label service sometimes returns a bare QID, mostly for items whose name is stored under the
+// language-neutral "mul" label rather than "en". Fetch those names (and English aliases) directly.
+const EN_FILE = CACHE + 'en-labels.json';
+const enCache = existsSync(EN_FILE) ? JSON.parse(readFileSync(EN_FILE, 'utf8')) : {};
+function englishLabels(qids) {
+  const missing = [...new Set(qids)].filter(q => !(q in enCache));
+  for (let b = 0; b < missing.length; b += 200) {
+    const batch = missing.slice(b, b + 200);
+    const query = `SELECT ?item ?l ?kind WHERE { VALUES ?item { ${batch.map(q => 'wd:' + q).join(' ')} }
+      { ?item rdfs:label ?l . BIND("label" AS ?kind) } UNION { ?item skos:altLabel ?l . BIND("alt" AS ?kind) }
+      FILTER(lang(?l) IN ("en", "mul")) }`;
+    let json = null;
+    for (let attempt = 0; attempt < 4 && !json; attempt++) {
+      try {
+        json = JSON.parse(execFileSync('curl', ['-sS', '--fail', '--max-time', '90', 'https://query.wikidata.org/sparql',
+          '--data-urlencode', 'query=' + query, '-H', 'Accept: application/sparql-results+json', '-H', 'User-Agent: ' + UA],
+          { maxBuffer: 1 << 28, encoding: 'utf8' }));
+      } catch (e) {
+        console.warn(`  ! english label batch failed attempt ${attempt + 1}`);
+        execFileSync('sleep', [String(10 + attempt * 15)]);
+      }
+    }
+    if (!json) continue;
+    batch.forEach(q => { enCache[q] = { label: null, alts: [] }; });
+    for (const r of json.results.bindings) {
+      const e = enCache[r.item.value.split('/').pop()];
+      const en = r.l['xml:lang'] === 'en';
+      if (r.kind.value === 'label') { if (!e.label || en) e.label = r.l.value; }
+      else if (!e.alts.includes(r.l.value)) e.alts.push(r.l.value);
+    }
+    writeFileSync(EN_FILE, JSON.stringify(enCache));
+    execFileSync('sleep', ['1']);
+  }
+  return enCache;
+}
+
 const CYR = { а: 'a', б: 'b', в: 'v', г: 'g', ґ: 'g', д: 'd', е: 'e', є: 'ye', ё: 'yo', ж: 'zh', з: 'z', и: 'i', і: 'i', ї: 'yi', й: 'y',
   к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh',
   щ: 'shch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya' };
@@ -113,22 +149,35 @@ function tierFor(rank, n) {
 }
 
 // ---------- Wikidata topics ----------
+const LATIN = /^[A-Z][a-z]+( [a-z]+)*( [a-z]+(us|um|a|is|ae|i|e|ens|ix|ax|ex|o))$/;
 function buildWikidataTopic(t) {
   const json = sparql(wrap(t.q), t.id);
   if (!json) return null;
   const rows = json.results.bindings;
+  const noName = rows.filter(r => /^Q\d+$/.test(r.itemLabel.value)).map(r => r.item.value.split('/').pop());
+  const en = noName.length ? englishLabels(noName) : {};
   const byKey = new Map();
   for (const r of rows) {
-    const raw = r.itemLabel.value;
-    if (/^Q\d+$/.test(raw)) continue;
-    const label = cleanLabel(raw, t);
-    const key = norm(label);
+    let raw = r.itemLabel.value;
+    if (/^Q\d+$/.test(raw)) {
+      const e = en[raw];
+      if (!e?.label) continue;
+      raw = e.label;
+      r.itemAltLabel = { value: e.alts.join(', ') };
+    }
+    let label = cleanLabel(raw, t);
+    let key = norm(label);
     if (!key || key.length < 1) continue;
     if (t.exclude && t.exclude.test(label)) continue;
     const sl = +r.sl.value;
     const alts = (r.itemAltLabel?.value || '').split(', ').filter(Boolean)
       .map(a => cleanLabel(a, t))
       .filter(a => norm(a).length >= (t.minAlt ?? 3) && !/^Q\d+$/.test(a));
+    // Plants and animals are often labelled by their Latin name ("Allium sativum"); show the common name (garlic).
+    if (t.taxa && LATIN.test(label)) {
+      const common = alts.find(a => !LATIN.test(a) && /^[a-z][a-z' -]+$/i.test(a) && a.split(' ').length <= 3);
+      if (common) { alts.push(label); label = common; key = norm(label); if (t.exclude && t.exclude.test(label)) continue; }
+    }
     if (t.surname) {
       const parts = label.replace(/,? (Jr\.?|Sr\.?|I{2,3})$/, '').split(' ');
       if (parts.length > 1) alts.push(parts[parts.length - 1]);
