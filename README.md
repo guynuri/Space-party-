@@ -38,7 +38,16 @@ On iPhone, Safari normally keeps the page full height when the keyboard opens an
 - **[Wikidata](https://www.wikidata.org)** (CC0) supplies the knowledge topics: countries, capitals, Pokémon, constellations, Pixar films, US presidents and more. An answer's rarity comes from how many Wikipedia language editions have an article on it: the most-covered 30 % are *Common* and the least-covered 5 % are *Legendary*. Wikidata's alternative names are accepted too, so "USA" counts for United States. For people, a surname on its own also counts.
 - **Word topics** check answers against [word-list](https://github.com/sindresorhus/word-list) (MIT). Rarity comes from word frequency in [FrequencyWords](https://github.com/hermitdave/FrequencyWords) (CC-BY-SA 4.0).
 
-Matching ignores capitals, accents, punctuation and a leading "the". It accepts plurals and small typos on longer answers; word topics need the exact spelling.
+**Autocorrect.** Answers are matched generously. The game tries these in order:
+
+1. **Exact match:** capitals, accents, punctuation and a leading "the" are ignored.
+2. **Plurals and nicknames:** "USA", "UK", "JFK", "Holland", and surnames like "Lincoln".
+3. **Other languages:** each answer's name in 11 other languages, with Russian and Ukrainian written in Latin letters (Москва becomes "moskva"). So *moskva*, *München* and *Lisboa* all count.
+4. **Sounds-alike spellings:** c/k, ph/f, w/v, z/s, double letters and silent h all count as the same sound. So *moscva* gets Moscow and *filipines* gets the Philippines.
+5. **One distinctive word of a title or character name** (movies, characters, games, songs): "Endgame" gets Avengers: Endgame.
+6. **Typos:** 1 typo allowed from 4 letters, 2 from 7, 3 from 12. Swapped letters count as one typo ("Frnace").
+
+A guess that could be two different answers is rejected. Word topics need the exact spelling.
 
 **Adding topics:** add an entry to `scripts/topics.mjs`. Then run:
 

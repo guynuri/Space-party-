@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { TOPICS, WORD_TOPICS } from './topics.mjs';
+import { norm, phon } from '../js/match.js';
 
 const require = createRequire(import.meta.url);
 const ROOT = new URL('..', import.meta.url).pathname;
@@ -52,21 +53,50 @@ function wrap(body) {
 }`;
 }
 
-export function norm(s) {
-  return s.normalize('NFD').replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/&/g, ' and ')
-    .replace(/['’`".,!?:;()\[\]{}]/g, '')
-    .replace(/[-_/·•]/g, ' ')
-    .replace(/^(the|a|an) /, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 function cleanLabel(label, t) {
   let l = label.replace(/\s*\([^)]*\)\s*$/, '').trim(); // drop "(film)" etc.
   if (t.strip) l = l.replace(t.strip, '').trim();
   return l;
+}
+
+// ---------- other-language labels ----------
+const LANGS = ['es', 'fr', 'de', 'it', 'pt', 'nl', 'pl', 'tr', 'sv', 'ru', 'uk'];
+const LABELS_FILE = CACHE + 'labels.json';
+const labelCache = existsSync(LABELS_FILE) ? JSON.parse(readFileSync(LABELS_FILE, 'utf8')) : {};
+function foreignLabels(qids) {
+  const missing = [...new Set(qids)].filter(q => !(q in labelCache));
+  for (let b = 0; b < missing.length; b += 250) {
+    const batch = missing.slice(b, b + 250);
+    const query = `SELECT ?item ?l WHERE { VALUES ?item { ${batch.map(q => 'wd:' + q).join(' ')} }
+      ?item rdfs:label ?l . FILTER(lang(?l) IN (${LANGS.map(l => '"' + l + '"').join(',')})) }`;
+    let json = null;
+    for (let attempt = 0; attempt < 4 && !json; attempt++) {
+      try {
+        json = JSON.parse(execFileSync('curl', ['-sS', '--fail', '--max-time', '90', 'https://query.wikidata.org/sparql',
+          '--data-urlencode', 'query=' + query, '-H', 'Accept: application/sparql-results+json', '-H', 'User-Agent: ' + UA],
+          { maxBuffer: 1 << 28, encoding: 'utf8' }));
+      } catch (e) {
+        console.warn(`  ! label batch failed attempt ${attempt + 1}`);
+        execFileSync('sleep', [String(10 + attempt * 15)]);
+      }
+    }
+    if (!json) continue;
+    batch.forEach(q => { labelCache[q] = []; });
+    for (const r of json.results.bindings) {
+      const q = r.item.value.split('/').pop();
+      if (!labelCache[q].includes(r.l.value)) labelCache[q].push(r.l.value);
+    }
+    writeFileSync(LABELS_FILE, JSON.stringify(labelCache));
+    execFileSync('sleep', ['1']);
+  }
+  return labelCache;
+}
+
+const CYR = { а: 'a', б: 'b', в: 'v', г: 'g', ґ: 'g', д: 'd', е: 'e', є: 'ye', ё: 'yo', ж: 'zh', з: 'z', и: 'i', і: 'i', ї: 'yi', й: 'y',
+  к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh',
+  щ: 'shch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya' };
+function translit(s) {
+  return [...s].map(ch => { const lo = ch.toLowerCase(); return lo in CYR ? CYR[lo] : ch; }).join('');
 }
 
 // tiers by percentile of popularity within the topic (most popular first)
@@ -103,9 +133,10 @@ function buildWikidataTopic(t) {
       const parts = label.replace(/,? (Jr\.?|Sr\.?|I{2,3})$/, '').split(' ');
       if (parts.length > 1) alts.push(parts[parts.length - 1]);
     }
+    const qid = r.item.value.split('/').pop();
     const prev = byKey.get(key);
-    if (prev) { prev.sl = Math.max(prev.sl, sl); prev.alts.push(...alts); continue; }
-    byKey.set(key, { label, sl, alts });
+    if (prev) { prev.sl = Math.max(prev.sl, sl); prev.alts.push(...alts); if (!prev.qids.includes(qid)) prev.qids.push(qid); continue; }
+    byKey.set(key, { label, sl, alts, qids: [qid] });
   }
   let items = [...byKey.values()].filter(i => i.sl >= (t.minSitelinks ?? 1));
   items.sort((a, b) => b.sl - a.sl);
@@ -129,6 +160,27 @@ function buildWikidataTopic(t) {
     if (aliasKeys.length) a.push(aliasKeys.slice(0, 24));
     return a;
   });
+
+  // Names in other languages (Москва → "moskva", München, Lisboa…) so people can type what they've heard.
+  // They come after the English names, and only when they sound different from every name already taken.
+  if (!t.noForeign) {
+    const foreign = foreignLabels(items.flatMap(i => i.qids));
+    const taken = new Set();
+    answers.forEach(a => { taken.add(phon(a[0])); (a[2] || []).forEach(x => taken.add(phon(x))); });
+    items.forEach((i, idx) => {
+      const extra = [];
+      for (const raw of new Set(i.qids.flatMap(q => foreign[q] || []))) {
+        const k = norm(translit(cleanLabel(raw, t)));
+        if (k.length < 3 || !/^[a-z0-9 ]+$/.test(k)) continue;
+        const pk = phon(k);
+        if (taken.has(pk)) continue;
+        taken.add(pk);
+        extra.push(k);
+        if (extra.length >= 8) break;
+      }
+      if (extra.length) { answers[idx][2] = [...(answers[idx][2] || []), ...extra]; }
+    });
+  }
   return { id: t.id, title: t.title, cat: t.cat, emoji: t.emoji, answers };
 }
 

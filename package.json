@@ -19,5 +19,6 @@
   "homepage": "https://github.com/guynuri/Space-party-#readme",
   "devDependencies": {
     "word-list": "^4.1.0"
-  }
+  },
+  "type": "module"
 }

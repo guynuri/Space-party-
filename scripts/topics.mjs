@@ -74,7 +74,7 @@ export const TOPICS = [
   { id: 'painters-famous', title: 'Famous painters', cat: 'Art', emoji: '🎨',
     q: `?item wdt:P106 wd:Q1028181 ; wdt:P31 wd:Q5 ; wdt:P135 [] ; wikibase:sitelinks ?s . FILTER(?s > 60)`, surname: true },
   { id: 'composers-classical', title: 'Classical composers', cat: 'Music', emoji: '🎼',
-    q: `?item wdt:P106 wd:Q36834 ; wdt:P31 wd:Q5 ; wdt:P136 wd:Q9730 ; wikibase:sitelinks ?s . FILTER(?s > 25)`, surname: true },
+    q: `?item wdt:P106 wd:Q36834 ; wdt:P31 wd:Q5 ; wdt:P569 ?born ; wikibase:sitelinks ?s . FILTER(?s > 30 && YEAR(?born) < 1920) FILTER NOT EXISTS { VALUES ?o { wd:Q1028181 wd:Q33999 wd:Q1234713 wd:Q4964182 wd:Q82955 wd:Q1930187 } ?item wdt:P106 ?o }`, surname: true },
 
   // ── Screen ────────────────────────────────
   { id: 'pixar-films', title: 'Pixar movies', cat: 'Movies', emoji: '🧸', q: works('Q11424', 'P272', 'Q127552') },
