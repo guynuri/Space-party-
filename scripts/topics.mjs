@@ -7,6 +7,7 @@ const chars = (...franchises) => `
   UNION { ?item wdt:P1080 ?f } UNION { ?item wdt:P1441/wdt:P8345 ?f }
   ?item wdt:P31/wdt:P279? ?cls . ?cls wdt:P279* wd:Q95074 .`;
 
+const song = artist => `VALUES ?t { wd:Q7366 wd:Q134556 wd:Q55850593 wd:Q105543609 } ?item wdt:P31 ?t ; wdt:P175 wd:${artist} .`;
 const works = (cls, prop, val, extra = '') => `?item wdt:P31/wdt:P279? wd:${cls} ; wdt:${prop} wd:${val} . ${extra}`;
 
 const countriesIn = continent => `?item wdt:P31 wd:Q3624078 ; wdt:P30 wd:${continent} . FILTER NOT EXISTS { ?item wdt:P576 [] }`;
@@ -82,7 +83,7 @@ export const TOPICS = [
   { id: 'simpsons-chars', title: 'The Simpsons characters', cat: 'Characters', emoji: '🍩', q: chars('Q7764350', 'Q886') },
 
   // ── Games ─────────────────────────────────
-  { id: 'pokemon', title: 'Pokémon', cat: 'Games', emoji: '⚡', q: `?item wdt:P31 wd:Q3966183 .` },
+  { id: 'pokemon', title: 'Pokémon', cat: 'Games', emoji: '⚡', q: `?item wdt:P31 ?t . ?t wdt:P279 wd:Q3966183 .`, max: 1100 },
   { id: 'zelda-chars', title: 'Legend of Zelda characters', cat: 'Games', emoji: '🗡️', q: chars('Q12393', 'Q126726085') },
   { id: 'mario-chars', title: 'Mario franchise characters', cat: 'Games', emoji: '🍄', q: chars('Q97371666', 'Q11168') },
   { id: 'sonic-chars', title: 'Sonic the Hedgehog characters', cat: 'Games', emoji: '💨', q: chars('Q22974163') },
@@ -90,18 +91,18 @@ export const TOPICS = [
     q: `?item wdt:P31 wd:Q7889 ; wdt:P123 wd:Q8093 ; wikibase:sitelinks ?s . FILTER(?s > 8)` },
 
   // ── Music ─────────────────────────────────
-  { id: 'beatles-songs', title: 'Beatles songs', cat: 'Music', emoji: '🎸', q: `?item wdt:P31/wdt:P279* wd:Q7366 ; wdt:P175 wd:Q1299 .` },
-  { id: 'taylor-swift-songs', title: 'Taylor Swift songs', cat: 'Music', emoji: '💌', q: `?item wdt:P31/wdt:P279* wd:Q7366 ; wdt:P175 wd:Q26876 .` },
-  { id: 'queen-songs', title: 'Queen songs', cat: 'Music', emoji: '👑', q: `?item wdt:P31/wdt:P279* wd:Q7366 ; wdt:P175 wd:Q15862 .` },
-  { id: 'michael-jackson-songs', title: 'Michael Jackson songs', cat: 'Music', emoji: '🧤', q: `?item wdt:P31/wdt:P279* wd:Q7366 ; wdt:P175 wd:Q2831 .` },
+  { id: 'beatles-songs', title: 'Beatles songs', cat: 'Music', emoji: '🎸', q: song('Q1299') },
+  { id: 'taylor-swift-songs', title: 'Taylor Swift songs', cat: 'Music', emoji: '💌', q: song('Q26876') },
+  { id: 'queen-songs', title: 'Queen songs', cat: 'Music', emoji: '👑', q: song('Q15862') },
+  { id: 'michael-jackson-songs', title: 'Michael Jackson songs', cat: 'Music', emoji: '🧤', q: song('Q2831') },
 
   // ── Sports ────────────────────────────────
   { id: 'nba-teams', title: 'NBA teams', cat: 'Sports', emoji: '🏀',
     q: `?item wdt:P31 wd:Q13393265 ; wdt:P118 wd:Q155223 . FILTER NOT EXISTS { ?item wdt:P576 [] }` },
   { id: 'nfl-teams', title: 'NFL teams', cat: 'Sports', emoji: '🏈',
     q: `?item wdt:P31 wd:Q17156793 ; wdt:P118 wd:Q1215884 . FILTER NOT EXISTS { ?item wdt:P576 [] }` },
-  { id: 'olympic-sports', title: 'Olympic sports', cat: 'Sports', emoji: '🥇', q: `?item wdt:P31 wd:Q212434 .` },
-  { id: 'f1-champions', title: 'Formula One world champions', cat: 'Sports', emoji: '🏎️', q: `?item wdt:P166 wd:Q1966616 .`, surname: true },
+  { id: 'olympic-sports', title: 'Olympic sports', cat: 'Sports', emoji: '🥇', q: `?item wdt:P31 wd:Q212434 .`, exclude: /^(art|English boxing|Judo as a sport)$/i },
+  { id: 'f1-champions', title: 'Formula One world champions', cat: 'Sports', emoji: '🏎️', q: `?season wdt:P3450 wd:Q1968 ; wdt:P1346 ?item . ?item wdt:P31 wd:Q5 .`, surname: true },
   { id: 'ballon-dor', title: "Ballon d'Or winners", cat: 'Sports', emoji: '⚽', q: `?item wdt:P166 wd:Q166177 .`, surname: true },
 ];
 

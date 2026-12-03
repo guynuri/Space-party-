@@ -130,7 +130,7 @@ function buildWikidataTopic(t) {
 let WORDS, FREQ;
 function loadWords() {
   if (WORDS) return;
-  const wl = readFileSync(require.resolve('word-list/words.txt'), 'utf8').split('\n').filter(Boolean);
+  const wl = readFileSync(ROOT + 'node_modules/word-list/words.txt', 'utf8').split('\n').filter(Boolean);
   WORDS = new Set(wl.filter(w => /^[a-z]+$/.test(w)));
   FREQ = new Map();
   readFileSync(CACHE + 'en_50k.txt', 'utf8').split('\n').forEach((line, i) => {
