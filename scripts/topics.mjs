@@ -10,17 +10,28 @@ const chars = (...franchises) => `
 const song = artist => `VALUES ?t { wd:Q7366 wd:Q134556 wd:Q55850593 wd:Q105543609 } ?item wdt:P31 ?t ; wdt:P175 wd:${artist} .`;
 const works = (cls, prop, val, extra = '') => `?item wdt:P31/wdt:P279? wd:${cls} ; wdt:${prop} wd:${val} . ${extra}`;
 
+// hand fixes where Wikidata's aliases/popularity don't match how people talk
+const COUNTRY_FIX = {
+  "People's Republic of China": { aliases: ['china'], tier: 0 },
+  'Myanmar': { aliases: ['burma'] },
+  'Netherlands': { aliases: ['holland'], tier: 0 },
+  'Denmark': { tier: 0 },
+  'Taiwan': { aliases: ['republic of china'] },
+  'Ivory Coast': { aliases: ["cote divoire"] },
+  'Eswatini': { aliases: ['swaziland'] },
+  'North Macedonia': { aliases: ['macedonia'] },
+};
 const countriesIn = continent => `?item wdt:P31 wd:Q3624078 ; wdt:P30 wd:${continent} . FILTER NOT EXISTS { ?item wdt:P576 [] }`;
 
 export const TOPICS = [
   // ── Geography ─────────────────────────────
   { id: 'countries', title: 'Countries of the world', cat: 'Geography', emoji: '🌍',
-    q: `?item wdt:P31 wd:Q3624078 . FILTER NOT EXISTS { ?item wdt:P576 [] }`, minAlt: 2, exclude: /^Kingdom of (the Netherlands|Denmark)$/ },
-  { id: 'countries-europe', title: 'Countries in Europe', cat: 'Geography', emoji: '🏰', q: countriesIn('Q46'), minAlt: 2, exclude: /^Kingdom of (the Netherlands|Denmark)$/ },
-  { id: 'countries-africa', title: 'Countries in Africa', cat: 'Geography', emoji: '🦁', q: countriesIn('Q15'), minAlt: 2 },
-  { id: 'countries-asia', title: 'Countries in Asia', cat: 'Geography', emoji: '🏯', q: countriesIn('Q48'), minAlt: 2 },
+    q: `?item wdt:P31 wd:Q3624078 . FILTER NOT EXISTS { ?item wdt:P576 [] }`, minAlt: 2, strip: /^Kingdom of (the )?(?=(Netherlands|Denmark)$)/, fix: COUNTRY_FIX },
+  { id: 'countries-europe', title: 'Countries in Europe', cat: 'Geography', emoji: '🏰', q: countriesIn('Q46'), minAlt: 2, strip: /^Kingdom of (the )?(?=(Netherlands|Denmark)$)/, fix: COUNTRY_FIX },
+  { id: 'countries-africa', title: 'Countries in Africa', cat: 'Geography', emoji: '🦁', q: countriesIn('Q15'), minAlt: 2, fix: COUNTRY_FIX },
+  { id: 'countries-asia', title: 'Countries in Asia', cat: 'Geography', emoji: '🏯', q: countriesIn('Q48'), minAlt: 2, fix: COUNTRY_FIX },
   { id: 'countries-americas', title: 'Countries in the Americas', cat: 'Geography', emoji: '🌎',
-    q: `VALUES ?c { wd:Q18 wd:Q49 } ${countriesIn('?c').replace('wd:?c', '?c')}`, minAlt: 2 },
+    q: `VALUES ?c { wd:Q18 wd:Q49 } ${countriesIn('?c').replace('wd:?c', '?c')}`, minAlt: 2, fix: COUNTRY_FIX },
   { id: 'capitals', title: 'Capital cities', cat: 'Geography', emoji: '🏛️',
     q: `?country wdt:P31 wd:Q3624078 ; p:P36 ?st . ?st ps:P36 ?item . FILTER NOT EXISTS { ?st pq:P582 [] } FILTER NOT EXISTS { ?country wdt:P576 [] }` },
   { id: 'us-states', title: 'US states', cat: 'Geography', emoji: '🇺🇸', q: `?item wdt:P31 wd:Q35657 .` },
@@ -40,24 +51,21 @@ export const TOPICS = [
   { id: 'astronauts', title: 'Astronauts & cosmonauts', cat: 'Space', emoji: '🧑‍🚀',
     q: `?item wdt:P106 wd:Q11631 ; wdt:P31 wd:Q5 .`, surname: true, max: 500 },
   { id: 'spacecraft', title: 'Space probes', cat: 'Space', emoji: '🛰️', q: `?item wdt:P31 wd:Q26529 .`, max: 300 },
-  { id: 'dinosaurs', title: 'Dinosaurs', cat: 'Science', emoji: '🦕',
-    q: `?item wdt:P31 wd:Q16521 ; wdt:P105 wd:Q34740 ; wdt:P171+ wd:Q430 ; wikibase:sitelinks ?s . FILTER(?s >= 6) FILTER NOT EXISTS { ?item wdt:P171+ wd:Q5113 }`, max: 400 },
   { id: 'dog-breeds', title: 'Dog breeds', cat: 'Animals', emoji: '🐕', q: `?item wdt:P31 wd:Q39367 .`, minSitelinks: 4 },
   { id: 'cat-breeds', title: 'Cat breeds', cat: 'Animals', emoji: '🐈', q: `?item wdt:P31 wd:Q43577 .`, strip: / cat$/i, minSitelinks: 4 },
   { id: 'horse-breeds', title: 'Horse breeds', cat: 'Animals', emoji: '🐎', q: `?item wdt:P31 wd:Q1160573 .`, max: 250, minSitelinks: 4 },
   { id: 'programming-languages', title: 'Programming languages', cat: 'Tech', emoji: '💻',
     q: `?item wdt:P31 wd:Q9143 .`, max: 400, minAlt: 2 },
-  { id: 'consoles', title: 'Video game consoles', cat: 'Tech', emoji: '🎮',
-    q: `VALUES ?t { wd:Q8076 wd:Q941818 wd:Q17589470 } ?item wdt:P31 ?t .`, max: 300, minSitelinks: 4 },
   { id: 'currencies', title: 'Currencies', cat: 'World', emoji: '💰',
     q: `?item wdt:P31 wd:Q8142 . ?c wdt:P38 ?item ; wdt:P31 wd:Q3624078 .`, minAlt: 3 },
   { id: 'languages', title: 'Languages (with 10M+ speakers)', cat: 'World', emoji: '🗣️',
     q: `?item wdt:P220 [] ; wdt:P1098 ?n . FILTER(?n > 10000000)`, strip: / language$/ },
   { id: 'instruments', title: 'Musical instruments', cat: 'Music', emoji: '🎺',
-    q: `?item wdt:P279* wd:Q34379 ; wikibase:sitelinks ?s . FILTER(?s > 12)`, max: 400 },
+    q: `?item wdt:P279* wd:Q34379 ; wikibase:sitelinks ?s . FILTER(?s > 12) FILTER(?item != wd:Q34379)`, max: 400 },
 
   // ── People & history ──────────────────────
-  { id: 'us-presidents', title: 'US presidents', cat: 'History', emoji: '🎩', q: `?item wdt:P39 wd:Q11696 ; wdt:P31 wd:Q5 .`, surname: true },
+  { id: 'us-presidents', title: 'US presidents', cat: 'History', emoji: '🎩', q: `?item wdt:P39 wd:Q11696 ; wdt:P31 wd:Q5 .`, surname: true,
+    fix: { 'John F. Kennedy': { aliases: ['jfk'] }, 'Franklin D. Roosevelt': { aliases: ['fdr'] }, 'Lyndon B. Johnson': { aliases: ['lbj'] } } },
   { id: 'roman-emperors', title: 'Roman emperors', cat: 'History', emoji: '🏺', q: `?item wdt:P39 wd:Q842606 .` },
   { id: 'greek-gods', title: 'Greek gods & goddesses', cat: 'Myth', emoji: '⚡', q: `?item wdt:P31 wd:Q22989102 .` },
   { id: 'norse-gods', title: 'Norse gods', cat: 'Myth', emoji: '🔨', q: `?item wdt:P31/wdt:P279* wd:Q16513881 .` },
@@ -72,21 +80,14 @@ export const TOPICS = [
   { id: 'pixar-films', title: 'Pixar movies', cat: 'Movies', emoji: '🧸', q: works('Q11424', 'P272', 'Q127552') },
   { id: 'disney-animated', title: 'Disney animated movies', cat: 'Movies', emoji: '🏰',
     q: works('Q11424', 'P272', 'Q1047410', '?item wdt:P31/wdt:P279* wd:Q202866 .') },
-  { id: 'ghibli-films', title: 'Studio Ghibli movies', cat: 'Movies', emoji: '🍃', q: works('Q11424', 'P272', 'Q182950') },
   { id: 'mcu-films', title: 'Marvel Cinematic Universe movies', cat: 'Movies', emoji: '🦸', q: `?item wdt:P31 wd:Q11424 ; wdt:P179|wdt:P8345 wd:Q642878 .` },
   { id: 'best-picture', title: 'Best Picture Oscar winners', cat: 'Movies', emoji: '🏆', q: `?item wdt:P166 wd:Q102427 ; wdt:P31 wd:Q11424 .` },
-  { id: 'star-wars-chars', title: 'Star Wars characters', cat: 'Characters', emoji: '🌌', q: chars('Q462', 'Q19786052', 'Q22092344') },
-  { id: 'harry-potter-chars', title: 'Harry Potter characters', cat: 'Characters', emoji: '🪄', q: chars('Q30739117', 'Q216930', 'Q8337') },
   { id: 'lotr-chars', title: 'Middle-earth characters', cat: 'Characters', emoji: '💍', q: chars('Q15228', 'Q142330074', 'Q81738') },
   { id: 'marvel-chars', title: 'Marvel characters', cat: 'Characters', emoji: '🕷️', q: chars('Q931597', 'Q642878'), max: 500 },
-  { id: 'dc-chars', title: 'DC characters', cat: 'Characters', emoji: '🦇', q: chars('Q1152150', 'Q116545465'), max: 500 },
-  { id: 'simpsons-chars', title: 'The Simpsons characters', cat: 'Characters', emoji: '🍩', q: chars('Q7764350', 'Q886') },
 
   // ── Games ─────────────────────────────────
   { id: 'pokemon', title: 'Pokémon', cat: 'Games', emoji: '⚡', q: `?item wdt:P31 ?t . ?t wdt:P279 wd:Q3966183 .`, max: 1100 },
   { id: 'zelda-chars', title: 'Legend of Zelda characters', cat: 'Games', emoji: '🗡️', q: chars('Q12393', 'Q126726085') },
-  { id: 'mario-chars', title: 'Mario franchise characters', cat: 'Games', emoji: '🍄', q: chars('Q97371666', 'Q11168') },
-  { id: 'sonic-chars', title: 'Sonic the Hedgehog characters', cat: 'Games', emoji: '💨', q: chars('Q22974163') },
   { id: 'nintendo-games', title: 'Nintendo-published games', cat: 'Games', emoji: '🕹️',
     q: `?item wdt:P31 wd:Q7889 ; wdt:P123 wd:Q8093 ; wikibase:sitelinks ?s . FILTER(?s > 8)` },
 

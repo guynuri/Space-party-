@@ -111,16 +111,22 @@ function buildWikidataTopic(t) {
   items.sort((a, b) => b.sl - a.sl);
   if (t.max) items = items.slice(0, t.max);
 
-  // aliases must be unambiguous inside the topic
+  // An alias shared by several answers goes to the most popular one (items are sorted by popularity),
+  // so "China" means the People's Republic and "Bush" means George W. Bush.
   const labelKeys = new Set(items.map(i => norm(i.label)));
-  const altCount = new Map();
-  for (const i of items) for (const a of new Set(i.alts.map(norm))) altCount.set(a, (altCount.get(a) || 0) + 1);
-
+  const claimed = new Set();
+  const fix = t.fix || {};
+  for (const i of items) for (const a of fix[i.label]?.aliases || []) claimed.add(norm(a));
   const answers = items.map((i, idx) => {
-    const aliasKeys = [...new Set(i.alts.map(norm))]
-      .filter(a => a !== norm(i.label) && !labelKeys.has(a) && altCount.get(a) === 1);
-    const a = [i.label, tierFor(idx, items.length)];
-    if (aliasKeys.length) a.push(aliasKeys.slice(0, 8));
+    const own = norm(i.label);
+    const aliasKeys = (fix[i.label]?.aliases || []).map(norm);
+    for (const a of new Set(i.alts.map(norm))) {
+      if (a === own || labelKeys.has(a) || claimed.has(a)) continue;
+      claimed.add(a);
+      aliasKeys.push(a);
+    }
+    const a = [i.label, fix[i.label]?.tier ?? tierFor(idx, items.length)];
+    if (aliasKeys.length) a.push(aliasKeys.slice(0, 24));
     return a;
   });
   return { id: t.id, title: t.title, cat: t.cat, emoji: t.emoji, answers };
@@ -139,6 +145,10 @@ function loadWords() {
   });
 }
 const common = w => FREQ.has(w) && FREQ.get(w) < 30000;
+// pieces that make a word look like a compound when it is really a suffix/prefix (star+ted, sea+son, rep+air…)
+const NOT_A_PART = new Set(('ing ings ed ted er ers son sons ring red ter rep ver ned ped ger ton ent ant ous ish ' +
+  'tle ble lee ain ore ite ity ion ions ism ist est age ages ted tor ure ade ide ize ise ful ness less ward ' +
+  'pre dis sub com con pro per res ret imp mis ove inc ser tes din dle ting led ref zed zing ling ping ket ken ped tled').split(' '));
 
 function buildWordTopic(t) {
   loadWords();
@@ -148,8 +158,8 @@ function buildWordTopic(t) {
     let ok = false;
     if (t.compound) {
       const x = t.compound;
-      if (w.startsWith(x) && w.length > x.length) { const rest = w.slice(x.length); ok = rest.length >= 3 && common(rest); }
-      if (!ok && w.endsWith(x) && w.length > x.length) { const rest = w.slice(0, -x.length); ok = rest.length >= 3 && common(rest); }
+      if (w.startsWith(x) && w.length > x.length) { const rest = w.slice(x.length); ok = rest.length >= 3 && common(rest) && !NOT_A_PART.has(rest); }
+      if (!ok && w.endsWith(x) && w.length > x.length) { const rest = w.slice(0, -x.length); ok = rest.length >= 3 && common(rest) && !NOT_A_PART.has(rest); }
       if (ok && t.notIn?.includes(w)) ok = false;
     } else if (t.re) ok = t.re.test(w);
     if (!ok) continue;
