@@ -34,10 +34,11 @@ export const CRITTERS = [
     <path d="M6 64 Q50 80 94 46" stroke="${shade(c, 60)}" stroke-width="6" fill="none" transform="rotate(-2 50 56)"/>
     ${eye(41, 52, 6)}${eye(59, 52, 6)}${smile(50, 63, 9)}${cheeks(33, 67, 61)}` },
   { id: 'luna', name: 'Luna', draw: c => `
-    <path d="M62 10 A42 42 0 1 0 90 72 A34 34 0 1 1 62 10Z" fill="${c}"/>
-    <circle cx="30" cy="70" r="4" fill="${shade(c, -30)}"/><circle cx="22" cy="48" r="3" fill="${shade(c, -30)}"/>
-    <path d="M36 50 q5 4 10 0 M54 56 q5 4 10 0" stroke="#1b1340" stroke-width="3" fill="none" stroke-linecap="round"/>
-    ${smile(50, 70, 10)}${cheeks(38, 64, 64)}` },
+    <circle cx="50" cy="58" r="32" fill="${c}"/>
+    <circle cx="34" cy="72" r="5" fill="${shade(c, -25)}"/><circle cx="70" cy="68" r="4" fill="${shade(c, -25)}"/><circle cx="66" cy="44" r="3" fill="${shade(c, -25)}"/>
+    <path d="M22 44 Q40 4 84 30 Q60 30 22 44Z" fill="#5b8cff"/><circle cx="86" cy="30" r="6" fill="#fff"/>
+    <path d="M36 58 q5 4 10 0 M54 58 q5 4 10 0" stroke="#1b1340" stroke-width="3" fill="none" stroke-linecap="round"/>
+    ${smile(50, 70, 8)}${cheeks(36, 64, 66)}` },
   { id: 'bolt', name: 'Bolt', draw: c => `
     <line x1="50" y1="20" x2="50" y2="6" stroke="#9aa3c7" stroke-width="3"/><circle cx="50" cy="6" r="5" fill="#ff5f5f"/>
     <rect x="18" y="20" width="64" height="54" rx="14" fill="${c}"/><rect x="26" y="30" width="48" height="30" rx="8" fill="#1b1340"/>

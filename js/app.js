@@ -602,6 +602,8 @@ function mountGame() {
   $('#quit').onclick = () => { if (confirm('Leave this game?')) { leaveRoom(); renderHome(); } };
   game.arena.addEventListener('click', () => game.input.focus());
   layoutArena();
+  // on the host's phone this runs inside the Start tap, so iOS allows the keyboard to open right away
+  try { game.input.focus({ preventScroll: true }); } catch { /* ignore */ }
 }
 
 function layoutArena() {
