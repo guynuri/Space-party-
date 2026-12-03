@@ -1,0 +1,10 @@
+{
+  "name": "Space Party",
+  "short_name": "Space Party",
+  "description": "A multiplayer naming game in space. Name things before your star goes supernova.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0b0820",
+  "theme_color": "#0b0820",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
