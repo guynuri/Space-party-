@@ -197,10 +197,12 @@ function loadWords() {
   });
 }
 const common = w => FREQ.has(w) && FREQ.get(w) < 30000;
+// the other half of a compound must be a real word: an everyday one, or any dictionary word of 4+ letters
+const part = r => !NOT_A_PART.has(r) && ((r.length >= 3 && common(r)) || (r.length >= 4 && WORDS.has(r)) || ['up', 'in', 'on'].includes(r));
 // pieces that make a word look like a compound when it is really a suffix/prefix (star+ted, sea+son, rep+air…)
 const NOT_A_PART = new Set(('ing ings ed ted er ers son sons ring red ter rep ver ned ped ger ton ent ant ous ish ' +
   'tle ble lee ain ore ite ity ion ions ism ist est age ages ted tor ure ade ide ize ise ful ness less ward ' +
-  'pre dis sub com con pro per res ret imp mis ove inc ser tes din dle ting led ref zed zing ling ping ket ken ped tled').split(' '));
+  'pre dis sub com con pro per res ret imp mis ove inc ser tes din dle ting led ref zed zing ling ping ket ken ped tled der dry dae nah nas kets gar gars dari daris').split(' '));
 
 function buildWordTopic(t) {
   loadWords();
@@ -210,17 +212,17 @@ function buildWordTopic(t) {
     let ok = false;
     if (t.compound) {
       const x = t.compound;
-      if (w.startsWith(x) && w.length > x.length) { const rest = w.slice(x.length); ok = rest.length >= 3 && common(rest) && !NOT_A_PART.has(rest); }
-      if (!ok && w.endsWith(x) && w.length > x.length) { const rest = w.slice(0, -x.length); ok = rest.length >= 3 && common(rest) && !NOT_A_PART.has(rest); }
+      if (w.startsWith(x) && w.length > x.length) { const rest = w.slice(x.length); ok = part(rest); }
+      if (!ok && w.endsWith(x) && w.length > x.length) { const rest = w.slice(0, -x.length); ok = part(rest); }
       if (ok && t.notIn?.includes(w)) ok = false;
     } else if (t.re) ok = t.re.test(w);
     if (!ok) continue;
     // keep the list sane: word must exist in the frequency list, or be a clean compound
     const f = FREQ.has(w) ? FREQ.get(w) : 999999;
-    if (!t.compound && f === 999999) continue;
     out.push({ w, f });
   }
-  out.sort((a, b) => a.f - b.f);
+  out.sort((a, b) => a.f - b.f || a.w.length - b.w.length);
+  if (!t.compound && out.length > 2500) out.length = 2500;
   // rarity by absolute frequency rank (not percentile): everyday words are common
   const tierOf = f => f < 5000 ? 0 : f < 12000 ? 1 : f < 25000 ? 2 : f < 50000 ? 3 : 4;
   const answers = out.map(({ w, f }) => [w, tierOf(f)]);

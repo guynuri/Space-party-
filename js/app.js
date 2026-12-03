@@ -7,9 +7,7 @@ import { starSVG } from './star.js';
 // ───────────────────────── constants ─────────────────────────
 const TIER_NAMES = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary'];
 const TIER_POINTS = [1, 2, 3, 5, 8];
-const BAR_MAX = 10;              // points to earn a bonus heart
 const MAX_PLAYERS = 12;
-const LOSSES_PER_TOPIC = 2;      // topic changes after this many players lose a heart
 const HB_MS = 2000;              // heartbeat
 const GONE_MS = 7000;            // considered disconnected after this
 
@@ -103,7 +101,7 @@ async function openRoom(code, asHost) {
       v: 0, code, hostId: me.id, phase: 'lobby',
       players: [],
       settings: {
-        secs: saved.secs ?? 10, hearts: saved.hearts ?? 3, turns: saved.turns ?? 16,
+        secs: saved.secs ?? 11, hearts: saved.hearts ?? 3, turns: saved.turns ?? 30, bonus: saved.bonus ?? 30,
         shrink: saved.shrink ?? false, cats: saved.cats ?? DB.cats.slice(),
       },
       ev: { n: 0 },
@@ -243,7 +241,7 @@ function hostNewTopic() {
   S.topic = { id, title: t.title, emoji: t.emoji, cat: t.cat, total: t.answers.length };
   S.used = [];
   S.missed = null;
-  S.topicLosses = 0;
+  S.lapEnd = null;
   S.topicTurns = 0;
   S.phase = 'intro';
   H.phaseEndsAt = Date.now() + 3000;
@@ -258,6 +256,26 @@ function nextAlive(fromId) {
     if (p.alive) return p.id;
   }
   return fromId;
+}
+
+// Did the turn order, going from `fromId` to `toId`, reach (or pass) the seat of `seatId`?
+function reachesSeat(fromId, toId, seatId) {
+  const list = S.players;
+  const start = list.findIndex(p => p.id === fromId);
+  for (let k = 1; k <= list.length; k++) {
+    const id = list[(start + k) % list.length].id;
+    if (id === seatId) return true;
+    if (id === toId) return false;
+  }
+  return false;
+}
+
+// Pass the star on — or change topic once the circle is back at the first player who lost a heart.
+function hostAdvance(fromId) {
+  const next = nextAlive(fromId);
+  if (S.lapEnd && reachesSeat(fromId, next, S.lapEnd)) return hostRecap();
+  if (S.topicTurns >= S.settings.turns) return hostRecap();
+  hostStartTurn(next);
 }
 
 function turnDuration() {
@@ -287,8 +305,8 @@ function hostAnswer(from, text) {
   p.score += pts;
   p.bar += pts;
   let bonus = false;
-  if (p.bar >= BAR_MAX) {
-    p.bar -= BAR_MAX;
+  if (p.bar >= S.settings.bonus) {
+    p.bar -= S.settings.bonus;
     if (p.hearts < S.settings.hearts + 2) { p.hearts++; bonus = true; }
   }
   if (!p.best || tier > p.best.tier) p.best = { tier, label: idx.topic.answers[i][0], topic: S.topic.title };
@@ -296,7 +314,7 @@ function hostAnswer(from, text) {
   S.topicTurns++;
   S.ev = { n: S.ev.n + 1, kind: 'ok', pid: from, i, tier, pts, bonus };
   if (S.used.length >= S.topic.total) return hostRecap();
-  hostStartTurn(nextAlive(from));
+  hostAdvance(from);
 }
 
 function reject(to, why, text, by) {
@@ -307,7 +325,7 @@ function reject(to, why, text, by) {
 function hostTimeout() {
   const p = P(S.turn.pid);
   p.hearts--;
-  S.topicLosses++;
+  if (!S.lapEnd) S.lapEnd = p.id;   // topic ends when the circle comes back to this seat
   S.topicTurns++;
   if (p.hearts <= 0) { p.hearts = 0; p.alive = false; p.out = S.round; }
   S.ev = { n: S.ev.n + 1, kind: 'boom', pid: p.id, out: !p.alive };
@@ -320,9 +338,7 @@ function hostAfterBoom() {
   const alive = alivePlayers();
   const solo = S.players.filter(p => !p.spectator).length === 1;
   if ((solo && alive.length === 0) || (!solo && alive.length <= 1)) return hostOver();
-  const lossesNeeded = Math.min(LOSSES_PER_TOPIC, Math.max(1, alive.length - 1));
-  if (S.topicLosses >= lossesNeeded || S.topicTurns >= S.settings.turns) return hostRecap();
-  hostStartTurn(nextAlive(S.turn.pid));
+  hostAdvance(S.turn.pid);
 }
 
 function hostRecap() {
@@ -499,9 +515,11 @@ function renderLobby() {
         </div>
       </section>
       <section class="card settings ${host ? '' : 'ro'}">
-        <div class="lbl">Seconds per turn</div>${seg('secs', [5, 8, 10, 15, 20], v => v + 's')}
+        <div class="lbl">Seconds per turn</div>
+        <div class="stepper" data-key="secs"><button data-d="-1" ${host ? '' : 'disabled'}>−</button><b>${st.secs}s</b><button data-d="1" ${host ? '' : 'disabled'}>+</button></div>
         <div class="lbl">Hearts</div>${seg('hearts', [1, 2, 3, 4, 5], v => '❤️'.repeat(1) + v)}
-        <div class="lbl">Max turns per topic</div>${seg('turns', [8, 12, 16, 24, 40])}
+        <div class="lbl">Points for a bonus heart</div>${seg('bonus', [20, 30, 40, 60])}
+        <div class="lbl">Max turns per topic</div>${seg('turns', [10, 20, 30, 50])}
         <label class="toggle"><input type="checkbox" id="shrink" ${st.shrink ? 'checked' : ''} ${host ? '' : 'disabled'}> <span>Shrinking fuse (turns get faster)</span></label>
         <div class="lbl">Topics</div>
         <div class="chips">${DB.cats.map(c => `<button class="chip ${st.cats.includes(c) ? 'on' : ''}" data-cat="${esc(c)}" ${host ? '' : 'disabled'}>${esc(c)}</button>`).join('')}</div>
@@ -526,6 +544,10 @@ function renderLobby() {
     send({ [seg.dataset.key]: +b.dataset.v });
   });
   $('#shrink').onchange = e => send({ shrink: e.target.checked });
+  app.querySelectorAll('.stepper').forEach(el => el.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    send({ secs: Math.max(3, Math.min(30, st.secs + +b.dataset.d)) });
+  });
   app.querySelectorAll('.chip').forEach(c => c.onclick = () => {
     const cats = new Set(st.cats);
     cats.has(c.dataset.cat) ? cats.delete(c.dataset.cat) : cats.add(c.dataset.cat);
@@ -659,7 +681,7 @@ function updateAvatars() {
     el.querySelector('.av-name').textContent = p.name + (p.id === me.id ? ' (you)' : '');
     const maxH = S.settings.hearts + 2;
     el.querySelector('.av-hearts').innerHTML = p.alive ? '<b>♥</b>'.repeat(Math.min(p.hearts, maxH)) : '💀';
-    el.querySelector('.av-bar i').style.width = (p.bar / BAR_MAX * 100) + '%';
+    el.querySelector('.av-bar i').style.width = (p.bar / S.settings.bonus * 100) + '%';
     el.classList.toggle('active', S.phase === 'turn' && S.turn?.pid === p.id);
     el.classList.toggle('dead', !p.alive);
     el.classList.toggle('off', !p.on);
@@ -861,9 +883,9 @@ function showHowTo() {
     <ul class="how-list">
       <li>🪐 Everyone gets the same topic. Take turns naming something that fits.</li>
       <li>⭐ The star swells while you think. If it goes supernova on your turn, you lose a ❤️.</li>
-      <li>🔁 After ${LOSSES_PER_TOPIC} supernovas (or enough turns) the topic changes.</li>
+      <li>🔁 Once someone loses a ❤️, the topic changes when the turn comes back around to them.</li>
       <li>💎 Rarer answers earn more fuel: Common 1 · Uncommon 2 · Rare 3 · Epic 5 · Legendary 8.</li>
-      <li>⛽ Fill the fuel bar (${BAR_MAX}) to earn an extra ❤️.</li>
+      <li>⛽ Fill the fuel bar (${S?.settings?.bonus ?? 30} points) to earn an extra ❤️.</li>
       <li>🏆 Last critter floating wins!</li>
     </ul><button class="btn big primary" id="ok">Got it</button></div>`;
   $('#ok').onclick = () => { ov.hidden = true; render(S); };
