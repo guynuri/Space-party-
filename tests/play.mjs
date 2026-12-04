@@ -41,8 +41,7 @@ for (let k = 0; k < 4; k++) {
   const st = await a.evaluate(() => { const S = window.__sp.S; return { pid: S.turn.pid, topic: S.topic.id, used: S.used.map(u => u.i), phase: S.phase }; });
   if (st.phase !== 'turn') break;
   const p = pages[st.pid];
-  const ans = await p.evaluate(({ topic, used }) => fetch('data/topics.json').then(r => r.json()).then(d => {
-    const t = d.topics.find(x => x.id === topic);
+  const ans = await p.evaluate(({ topic, used }) => fetch('data/t/' + topic + '.json').then(r => r.json()).then(t => {
     const free = t.answers.map((x, i) => i).filter(i => !used.includes(i));
     return t.answers[free[Math.min(free.length - 1, Math.floor(Math.random() * 8))]][0];
   }), st);

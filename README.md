@@ -33,11 +33,11 @@ On iPhone, Safari normally keeps the page full height when the keyboard opens an
 
 ## Where the answers come from
 
-`data/topics.json` is built from open data by `scripts/build-db.mjs`:
+`scripts/build-db.mjs` builds the answers from open data. `data/index.json` lists the topics, and each topic's answers are in their own file, `data/t/<topic>.json`. Only the host's phone downloads a topic, while its intro plays, and it builds the lookup in small slices so the screen never freezes.
 
-- **Size:** about 275 topics and 80,000+ answers; most topics have 100+ accepted answers, and word topics have hundreds or thousands.
-- **[Wikidata](https://www.wikidata.org)** (CC0) supplies the knowledge topics: countries, capitals, Pokémon, constellations, Pixar films, US presidents and more. An answer's rarity comes from how many Wikipedia language editions have an article on it: the most-covered 30 % are *Common* and the least-covered 5 % are *Legendary*. Wikidata's alternative names are accepted too, so "USA" counts for United States. For people, a surname on its own also counts.
-- **Word topics** check answers against [word-list](https://github.com/sindresorhus/word-list) (MIT). Rarity comes from word frequency in [FrequencyWords](https://github.com/hermitdave/FrequencyWords) (CC-BY-SA 4.0).
+- **Size:** 335 topics and about 1.9 million answers. 61 topics have over 10,000 answers (footballers, actors, films, rivers, fish…), capped at 30,000 per topic. Topics with a natural limit, such as US presidents or Pixar films, simply have all of them.
+- **[Wikidata](https://www.wikidata.org)** (CC0) supplies the knowledge topics, queried through [QLever](https://qlever.dev), which handles huge result sets. Anything with a Wikipedia article in at least one language counts. An answer's rarity comes from how many Wikipedia language editions have an article on it: the most-covered 30 % are *Common* and the least-covered 5 % are *Legendary*. Wikidata's alternative names are accepted too, so "USA" counts for United States. For people, a surname on its own also counts.
+- **Word topics** mix a few compound words with words containing a string ("air"), word endings ("-ology", "-itis"), beginnings ("tele-") and letter puzzles ("5-letter words starting with B"). About every 4th round is a word topic. They check answers against [word-list](https://github.com/sindresorhus/word-list) (MIT). Rarity comes from word frequency in [FrequencyWords](https://github.com/hermitdave/FrequencyWords) (CC-BY-SA 4.0).
 
 **Autocorrect.** Answers are matched generously. The game tries these in order:
 
@@ -55,6 +55,7 @@ If a typo could match two answers, the more popular one wins. Word topics only f
 ```sh
 npm install
 node scripts/build-db.mjs my-topic-id   # build one topic and print a sample
+node scripts/build-db.mjs words         # rebuild just the word topics (no network)
 node scripts/build-db.mjs               # build everything (cached in .cache/)
 ```
 

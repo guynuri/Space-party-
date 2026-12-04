@@ -42,7 +42,7 @@ await b.waitForFunction(() => window.__sp.S?.phase === 'turn', null, { timeout: 
 const turnPid = await b.evaluate(() => window.__sp.S.turn.pid);
 const guestId = await b.evaluate(() => window.__sp.me.id);
 const actor = turnPid === guestId ? b : a;
-const ans = await actor.evaluate(() => fetch('data/topics.json').then(r => r.json()).then(d => d.topics.find(t => t.id === window.__sp.S.topic.id).answers[0][0]));
+const ans = await actor.evaluate(() => fetch('data/t/' + window.__sp.S.topic.id + '.json').then(r => r.json()).then(d => d.answers[0][0]));
 await actor.click('#answer');
 await actor.type('#answer', ans, { delay: 30 });
 await actor.press('#answer', 'Enter');

@@ -55,8 +55,7 @@ const answer = async () => {
   await a.waitForFunction(() => window.__sp.S.phase === 'turn', null, { timeout: 10000 });
   const st = await S();
   const p = pages[st.pid];
-  const text = await p.evaluate(({ topic, used }) => fetch('data/topics.json').then(r => r.json()).then(d => {
-    const t = d.topics.find(x => x.id === topic);
+  const text = await p.evaluate(({ topic, used }) => fetch('data/t/' + topic + '.json').then(r => r.json()).then(t => {
     return t.answers.find((x, i) => !used.includes(i))[0];
   }), st);
   await p.fill('#answer', text);

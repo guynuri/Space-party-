@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds data/topics.json from open sources:
+// Builds data/index.json and data/t/<topic>.json from open sources:
 //  - Wikidata (CC0) for knowledge topics. Rarity = how many Wikipedia
 //    language editions cover the answer (fewer = rarer).
 //  - sindresorhus/word-list (MIT) for word-pattern topics, with rarity from
@@ -24,33 +24,55 @@ const only = process.argv[2];
 // ---------- helpers ----------
 const UA = 'SpacePartyDataBuilder/1.0 (open-source party word game)';
 
-function sparql(query, cacheKey) {
-  const file = CACHE + 'wd-' + cacheKey + '.json';
-  if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'));
+// QLever (qlever.dev) serves the same Wikidata, but answers queries with hundreds of thousands of rows in seconds,
+// so a topic can keep everything that has a Wikipedia article in at least one language (up to BIG answers).
+const QLEVER = 'https://qlever.dev/api/wikidata';
+const PREFIXES = ['wd: <http://www.wikidata.org/entity/>', 'wdt: <http://www.wikidata.org/prop/direct/>',
+  'wikibase: <http://wikiba.se/ontology#>', 'rdfs: <http://www.w3.org/2000/01/rdf-schema#>',
+  'skos: <http://www.w3.org/2004/02/skos/core#>', 'p: <http://www.wikidata.org/prop/>',
+  'ps: <http://www.wikidata.org/prop/statement/>', 'pq: <http://www.wikidata.org/prop/qualifier/>']
+  .map(x => 'PREFIX ' + x).join('\n');
+export const BIG = 30000;
+
+function qlever(query, cacheKey) {
+  const file = cacheKey && CACHE + 'ql-' + cacheKey + '.json';
+  if (file && existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'));
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
-      const out = execFileSync('curl', ['-sS', '--fail', '--max-time', '90', '-G',
-        'https://query.wikidata.org/sparql', '--data-urlencode', 'query=' + query,
+      const out = execFileSync('curl', ['-sS', '--fail', '--max-time', '600', QLEVER,
+        '--data-urlencode', 'query=' + PREFIXES + '\n' + query,
         '-H', 'Accept: application/sparql-results+json', '-H', 'User-Agent: ' + UA],
-        { maxBuffer: 1 << 28, encoding: 'utf8' });
+        { maxBuffer: 1 << 30, encoding: 'utf8' });
       const json = JSON.parse(out);
-      writeFileSync(file, JSON.stringify(json));
+      if (file) writeFileSync(file, JSON.stringify(json));
       execFileSync('sleep', ['1']);
       return json;
     } catch (e) {
-      console.warn(`  ! query failed (${cacheKey}) attempt ${attempt + 1}: ${String(e.message).slice(0, 160)}`);
-      execFileSync('sleep', [String(15 + attempt * 20)]);
+      console.warn(`  ! qlever failed (${cacheKey}) attempt ${attempt + 1}: ${String(e.message).slice(0, 200)}`);
+      execFileSync('sleep', [String(10 + attempt * 20)]);
     }
   }
   return null;
 }
 
-function wrap(body) {
-  return `SELECT ?item ?itemLabel ?sl ?itemAltLabel WHERE {
-  ${body}
-  ?item wikibase:sitelinks ?sl .
-  SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
-}`;
+// One query per topic: the topic's items, how many Wikipedias cover each, and their English names and nicknames.
+function fetchTopic(t) {
+  const json = qlever(`SELECT ?item (MAX(?s) AS ?sl) (SAMPLE(?le) AS ?en) (SAMPLE(?lm) AS ?mul)
+    (GROUP_CONCAT(DISTINCT ?a; SEPARATOR="|") AS ?alts) WHERE {
+  { SELECT DISTINCT ?item WHERE { ${t.q} } }
+  ?item wikibase:sitelinks ?s . FILTER(?s >= ${t.minSitelinks ?? 1})
+  OPTIONAL { ?item rdfs:label ?le . FILTER(LANG(?le) = "en") }
+  OPTIONAL { ?item rdfs:label ?lm . FILTER(LANG(?lm) = "mul") }
+  OPTIONAL { ?item skos:altLabel ?a . FILTER(LANG(?a) = "en") }
+} GROUP BY ?item ORDER BY DESC(?sl) LIMIT ${t.cap ?? BIG}`, t.id);
+  if (!json) return null;
+  // same shape as the old Wikidata-endpoint rows
+  return { results: { bindings: json.results.bindings.map(b => ({
+    item: b.item,
+    itemLabel: { value: b.en?.value || b.mul?.value || b.item.value.split('/').pop() },
+    sl: b.sl,
+    itemAltLabel: { value: (b.alts?.value || '').split('|').filter(Boolean).join(', ') },
+  })) } };
 }
 
 function cleanLabel(label, t) {
@@ -62,24 +84,14 @@ function cleanLabel(label, t) {
 // ---------- other-language labels ----------
 const LANGS = ['es', 'fr', 'de', 'it', 'pt', 'nl', 'pl', 'tr', 'sv', 'ru', 'uk'];
 const LABELS_FILE = CACHE + 'labels.json';
+const FOREIGN_TOP = 3000; // other-language names for the best-known answers only
 const labelCache = existsSync(LABELS_FILE) ? JSON.parse(readFileSync(LABELS_FILE, 'utf8')) : {};
 function foreignLabels(qids) {
   const missing = [...new Set(qids)].filter(q => !(q in labelCache));
-  for (let b = 0; b < missing.length; b += 250) {
-    const batch = missing.slice(b, b + 250);
-    const query = `SELECT ?item ?l WHERE { VALUES ?item { ${batch.map(q => 'wd:' + q).join(' ')} }
-      ?item rdfs:label ?l . FILTER(lang(?l) IN (${LANGS.map(l => '"' + l + '"').join(',')})) }`;
-    let json = null;
-    for (let attempt = 0; attempt < 4 && !json; attempt++) {
-      try {
-        json = JSON.parse(execFileSync('curl', ['-sS', '--fail', '--max-time', '90', 'https://query.wikidata.org/sparql',
-          '--data-urlencode', 'query=' + query, '-H', 'Accept: application/sparql-results+json', '-H', 'User-Agent: ' + UA],
-          { maxBuffer: 1 << 28, encoding: 'utf8' }));
-      } catch (e) {
-        console.warn(`  ! label batch failed attempt ${attempt + 1}`);
-        execFileSync('sleep', [String(10 + attempt * 15)]);
-      }
-    }
+  for (let b = 0; b < missing.length; b += 4000) {
+    const batch = missing.slice(b, b + 4000);
+    const json = qlever(`SELECT ?item ?l WHERE { VALUES ?item { ${batch.map(q => 'wd:' + q).join(' ')} }
+      ?item rdfs:label ?l . FILTER(LANG(?l) IN (${LANGS.map(l => '"' + l + '"').join(',')})) }`, null);
     if (!json) continue;
     batch.forEach(q => { labelCache[q] = []; });
     for (const r of json.results.bindings) {
@@ -90,42 +102,6 @@ function foreignLabels(qids) {
     execFileSync('sleep', ['1']);
   }
   return labelCache;
-}
-
-// The label service sometimes returns a bare QID, mostly for items whose name is stored under the
-// language-neutral "mul" label rather than "en". Fetch those names (and English aliases) directly.
-const EN_FILE = CACHE + 'en-labels.json';
-const enCache = existsSync(EN_FILE) ? JSON.parse(readFileSync(EN_FILE, 'utf8')) : {};
-function englishLabels(qids) {
-  const missing = [...new Set(qids)].filter(q => !(q in enCache));
-  for (let b = 0; b < missing.length; b += 200) {
-    const batch = missing.slice(b, b + 200);
-    const query = `SELECT ?item ?l ?kind WHERE { VALUES ?item { ${batch.map(q => 'wd:' + q).join(' ')} }
-      { ?item rdfs:label ?l . BIND("label" AS ?kind) } UNION { ?item skos:altLabel ?l . BIND("alt" AS ?kind) }
-      FILTER(lang(?l) IN ("en", "mul")) }`;
-    let json = null;
-    for (let attempt = 0; attempt < 4 && !json; attempt++) {
-      try {
-        json = JSON.parse(execFileSync('curl', ['-sS', '--fail', '--max-time', '90', 'https://query.wikidata.org/sparql',
-          '--data-urlencode', 'query=' + query, '-H', 'Accept: application/sparql-results+json', '-H', 'User-Agent: ' + UA],
-          { maxBuffer: 1 << 28, encoding: 'utf8' }));
-      } catch (e) {
-        console.warn(`  ! english label batch failed attempt ${attempt + 1}`);
-        execFileSync('sleep', [String(10 + attempt * 15)]);
-      }
-    }
-    if (!json) continue;
-    batch.forEach(q => { enCache[q] = { label: null, alts: [] }; });
-    for (const r of json.results.bindings) {
-      const e = enCache[r.item.value.split('/').pop()];
-      const en = r.l['xml:lang'] === 'en';
-      if (r.kind.value === 'label') { if (!e.label || en) e.label = r.l.value; }
-      else if (!e.alts.includes(r.l.value)) e.alts.push(r.l.value);
-    }
-    writeFileSync(EN_FILE, JSON.stringify(enCache));
-    execFileSync('sleep', ['1']);
-  }
-  return enCache;
 }
 
 const CYR = { а: 'a', б: 'b', в: 'v', г: 'g', ґ: 'g', д: 'd', е: 'e', є: 'ye', ё: 'yo', ж: 'zh', з: 'z', и: 'i', і: 'i', ї: 'yi', й: 'y',
@@ -151,20 +127,13 @@ function tierFor(rank, n) {
 // ---------- Wikidata topics ----------
 const LATIN = /^[A-Z][a-z]+( [a-z]+)*( [a-z]+(us|um|a|is|ae|i|e|ens|ix|ax|ex|o))$/;
 function buildWikidataTopic(t) {
-  const json = sparql(wrap(t.q), t.id);
+  const json = fetchTopic(t);
   if (!json) return null;
   const rows = json.results.bindings;
-  const noName = rows.filter(r => /^Q\d+$/.test(r.itemLabel.value)).map(r => r.item.value.split('/').pop());
-  const en = noName.length ? englishLabels(noName) : {};
   const byKey = new Map();
   for (const r of rows) {
-    let raw = r.itemLabel.value;
-    if (/^Q\d+$/.test(raw)) {
-      const e = en[raw];
-      if (!e?.label) continue;
-      raw = e.label;
-      r.itemAltLabel = { value: e.alts.join(', ') };
-    }
+    const raw = r.itemLabel.value;
+    if (/^Q\d+$/.test(raw)) continue; // no English or language-neutral name
     let label = cleanLabel(raw, t);
     let key = norm(label);
     if (!key || key.length < 1) continue;
@@ -189,7 +158,7 @@ function buildWikidataTopic(t) {
   }
   let items = [...byKey.values()].filter(i => i.sl >= (t.minSitelinks ?? 1));
   items.sort((a, b) => b.sl - a.sl);
-  if (t.max) items = items.slice(0, t.max);
+  items = items.slice(0, t.cap ?? BIG);
 
   // An alias shared by several answers goes to the most popular one (items are sorted by popularity),
   // so "China" means the People's Republic and "Bush" means George W. Bush.
@@ -206,17 +175,17 @@ function buildWikidataTopic(t) {
       aliasKeys.push(a);
     }
     const a = [i.label, fix[i.label]?.tier ?? tierFor(idx, items.length)];
-    if (aliasKeys.length) a.push(aliasKeys.slice(0, 24));
+    if (aliasKeys.length) a.push(aliasKeys.slice(0, idx < FOREIGN_TOP ? 24 : 6));
     return a;
   });
 
   // Names in other languages (Москва → "moskva", München, Lisboa…) so people can type what they've heard.
   // They come after the English names, and only when they sound different from every name already taken.
   if (!t.noForeign) {
-    const foreign = foreignLabels(items.flatMap(i => i.qids));
+    const foreign = foreignLabels(items.slice(0, FOREIGN_TOP).flatMap(i => i.qids));
     const taken = new Set();
     answers.forEach(a => { taken.add(phon(a[0])); (a[2] || []).forEach(x => taken.add(phon(x))); });
-    items.forEach((i, idx) => {
+    items.slice(0, FOREIGN_TOP).forEach((i, idx) => {
       const extra = [];
       for (const raw of new Set(i.qids.flatMap(q => foreign[q] || []))) {
         const k = norm(translit(cleanLabel(raw, t)));
@@ -271,7 +240,7 @@ function buildWordTopic(t) {
     out.push({ w, f });
   }
   out.sort((a, b) => a.f - b.f || a.w.length - b.w.length);
-  if (!t.compound && out.length > 2500) out.length = 2500;
+  if (out.length > BIG) out.length = BIG;
   // rarity by absolute frequency rank (not percentile): everyday words are common
   const tierOf = f => f < 5000 ? 0 : f < 12000 ? 1 : f < 25000 ? 2 : f < 50000 ? 3 : 4;
   const answers = out.map(({ w, f }) => [w, tierOf(f)]);
@@ -279,35 +248,44 @@ function buildWordTopic(t) {
 }
 
 // ---------- main ----------
-const outFile = ROOT + 'data/topics.json';
-const existing = existsSync(outFile) ? JSON.parse(readFileSync(outFile, 'utf8')) : { topics: [] };
-const result = new Map(existing.topics.map(t => [t.id, t]));
+// data/index.json lists the topics; each topic's answers live in data/t/<id>.json and are loaded only when played.
+import { readdirSync, unlinkSync } from 'node:fs';
+const DATA = ROOT + 'data/';
+const TDIR = DATA + 't/';
+if (!existsSync(TDIR)) mkdirSync(TDIR, { recursive: true });
+const indexFile = DATA + 'index.json';
+const existing = existsSync(indexFile) ? JSON.parse(readFileSync(indexFile, 'utf8')) : { topics: [] };
+const meta = new Map(existing.topics.map(t => [t.id, t]));
 
-for (const t of TOPICS) {
-  if (only && !t.id.includes(only)) continue;
-  const built = buildWikidataTopic(t);
-  if (!built) continue;
+function save(t, built) {
   const n = built.answers.length;
-  console.log(`${t.id.padEnd(28)} ${String(n).padStart(5)}  ${built.answers.slice(0, 6).map(a => a[0]).join(', ')}  …  ${built.answers.slice(-3).map(a => a[0]).join(', ')}`);
-  if (n < 15) { console.log('   (skipped: too few answers)'); result.delete(t.id); continue; }
-  result.set(t.id, built);
+  const sample = built.answers.slice(0, 6).map(a => a[0]).join(', ') + '  …  ' + built.answers.slice(-3).map(a => a[0]).join(', ');
+  console.log(`${t.id.padEnd(28)} ${String(n).padStart(6)}  ${sample}`);
+  if (n < 15) { console.log('   (skipped: too few answers)'); meta.delete(t.id); return; }
+  writeFileSync(TDIR + t.id + '.json', JSON.stringify({ id: t.id, answers: built.answers }));
+  meta.set(t.id, { id: t.id, title: t.title, cat: t.cat, emoji: t.emoji, n });
+}
+// `node scripts/build-db.mjs words` rebuilds just the word topics (no network needed)
+const wordsOnly = only === 'words';
+for (const t of TOPICS) {
+  if (wordsOnly || (only && !t.id.includes(only))) continue;
+  const built = buildWikidataTopic(t);
+  if (built) save(t, built);
 }
 for (const t of WORD_TOPICS) {
-  if (only && !t.id.includes(only)) continue;
-  const built = buildWordTopic(t);
-  const n = built.answers.length;
-  console.log(`${t.id.padEnd(28)} ${String(n).padStart(5)}  ${built.answers.slice(0, 8).map(a => a[0]).join(', ')}  …  ${built.answers.slice(-4).map(a => a[0]).join(', ')}`);
-  if (n < 15) { console.log('   (skipped: too few answers)'); result.delete(t.id); continue; }
-  result.set(t.id, built);
+  if (only && !wordsOnly && !t.id.includes(only)) continue;
+  save(t, buildWordTopic(t));
 }
 
 const order = [...TOPICS, ...WORD_TOPICS].map(t => t.id);
-const topics = order.filter(id => result.has(id)).map(id => result.get(id));
-writeFileSync(outFile, JSON.stringify({
+const topics = order.filter(id => meta.has(id) && existsSync(TDIR + id + '.json')).map(id => meta.get(id));
+const keep = new Set(topics.map(t => t.id + '.json'));
+for (const f of readdirSync(TDIR)) if (!keep.has(f)) unlinkSync(TDIR + f);
+writeFileSync(indexFile, JSON.stringify({
   built: new Date().toISOString().slice(0, 10),
   tiers: ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary'],
-  sources: 'Wikidata (CC0); word-list by Sindre Sorhus (MIT); FrequencyWords by Hermit Dave (CC-BY-SA 4.0)',
+  sources: 'Wikidata (CC0) via QLever; word-list by Sindre Sorhus (MIT); FrequencyWords by Hermit Dave (CC-BY-SA 4.0)',
   topics,
 }));
-const total = topics.reduce((s, t) => s + t.answers.length, 0);
-console.log(`\n${topics.length} topics, ${total} answers → data/topics.json`);
+const total = topics.reduce((s, t) => s + t.n, 0);
+console.log(`\n${topics.length} topics, ${total} answers → data/index.json + data/t/`);
