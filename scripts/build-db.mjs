@@ -112,16 +112,19 @@ function translit(s) {
 }
 
 // tiers by percentile of popularity within the topic (most popular first)
-const TIERS = [
-  { max: 0.30, tier: 0 }, // common
-  { max: 0.60, tier: 1 }, // uncommon
-  { max: 0.80, tier: 2 }, // rare
-  { max: 0.95, tier: 3 }, // epic
-  { max: 1.01, tier: 4 }, // legendary
-];
+// Rarity by popularity rank within the topic. Shares (Common → Legendary) depend on the topic's size:
+// a 200-answer topic keeps a generous 30/30/20/15/5 split, while a 20,000-answer topic gets 58/25/12/4/1,
+// so big topics don't hand out thousands of Epic and Legendary answers.
+function shares(n) {
+  const f = Math.min(1, Math.max(0, Math.log10(n / 200) / 2));   // 0 at ≤200 answers, 1 at ≥20,000
+  const leg = 0.05 - 0.04 * f, epic = 0.15 - 0.11 * f, rare = 0.20 - 0.08 * f, unc = 0.30 - 0.05 * f;
+  return [1 - unc - rare - epic - leg, unc, rare, epic, leg];
+}
 function tierFor(rank, n) {
-  const p = n <= 1 ? 0 : rank / (n - 1);
-  return TIERS.find(t => p <= t.max).tier;
+  const sh = shares(n);
+  let edge = 0;
+  for (let t = 0; t < 4; t++) { edge += sh[t] * n; if (rank < Math.round(edge)) return t; }
+  return 4;
 }
 
 // ---------- Wikidata topics ----------
@@ -241,9 +244,8 @@ function buildWordTopic(t) {
   }
   out.sort((a, b) => a.f - b.f || a.w.length - b.w.length);
   if (out.length > BIG) out.length = BIG;
-  // rarity by absolute frequency rank (not percentile): everyday words are common
-  const tierOf = f => f < 5000 ? 0 : f < 12000 ? 1 : f < 25000 ? 2 : f < 50000 ? 3 : 4;
-  const answers = out.map(({ w, f }) => [w, tierOf(f)]);
+  // same size-aware split as knowledge topics, ranked by how common the word is (then by length)
+  const answers = out.map(({ w }, i) => [w, tierFor(i, out.length)]);
   return { id: t.id, title: t.title, cat: t.cat, emoji: t.emoji, answers };
 }
 
