@@ -1,4 +1,4 @@
-import { buildIndex, findAnswer } from './match.js';
+import { buildIndexAsync, findAnswer } from './match.js';
 import { CRITTERS, COLORS, critterSVG } from './critters.js';
 import { connect, isLocal } from './net.js';
 import { sfx, setMuted, isMuted } from './sound.js';
@@ -51,16 +51,27 @@ document.addEventListener('scroll', () => { if (window.scrollY) window.scrollTo(
 
 // ───────────────────────── data ─────────────────────────
 let DB = null;
-const dbReady = fetch('data/topics.json').then(r => r.json()).then(d => {
+// data/index.json lists the topics. A topic's answers (up to tens of thousands) are in data/t/<id>.json;
+// only the host needs them, and it loads them while the topic intro plays.
+const dbReady = fetch('data/index.json').then(r => r.json()).then(d => {
   DB = d;
   DB.byId = new Map(d.topics.map(t => [t.id, t]));
   DB.cats = [...new Set(d.topics.map(t => t.cat))];
+  DB.total = d.topics.reduce((s, t) => s + t.n, 0);
 });
-const indexCache = new Map();
-const topicIndex = id => {
-  if (!indexCache.has(id)) indexCache.set(id, buildIndex(DB.byId.get(id)));
+const indexCache = new Map();   // id -> Promise<index>
+const loadTopic = id => {
+  if (!indexCache.has(id)) {
+    const p = fetch(`data/t/${id}.json`).then(r => r.json()).then(d => buildIndexAsync({ ...DB.byId.get(id), answers: d.answers }));
+    p.catch(() => indexCache.delete(id));
+    indexCache.set(id, p);
+    p.then(ix => { p.ready = ix; });
+    // big topics take lots of memory: keep only the newest few (current + next)
+    for (const old of indexCache.keys()) if (indexCache.size > 3 && old !== id && old !== S?.topic?.id) indexCache.delete(old);
+  }
   return indexCache.get(id);
 };
+const readyIndex = id => indexCache.get(id)?.ready || null;
 
 // ───────────────────────── identity ─────────────────────────
 const me = store.get('me', null) || {
@@ -102,7 +113,10 @@ async function openRoom(code, asHost) {
       players: [],
       settings: {
         secs: saved.secs ?? 11, hearts: saved.hearts ?? 3, turns: saved.turns ?? 30, bonus: saved.bonus ?? 30,
-        shrink: saved.shrink ?? false, cats: saved.cats ?? DB.cats.slice(),
+        shrink: saved.shrink ?? false,
+        // categories added since these settings were saved start switched on
+        cats: saved.cats ? [...saved.cats.filter(c => DB.cats.includes(c)), ...DB.cats.filter(c => !saved.cats.includes(c) && !(saved.known || []).includes(c))] : DB.cats.slice(),
+        known: DB.cats.slice(),
       },
       ev: { n: 0 },
     };
@@ -222,10 +236,24 @@ function hostAction(from, a) {
 
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
-function hostStart() {
+// Shuffle the chosen categories' topics, with word puzzles about every 4th round (there are lots of them).
+function makeDeck() {
   const cats = new Set(S.settings.cats.length ? S.settings.cats : DB.cats);
-  S.deck = shuffle(DB.topics.filter(t => cats.has(t.cat)).map(t => t.id));
-  if (!S.deck.length) S.deck = shuffle(DB.topics.map(t => t.id));
+  let pool = DB.topics.filter(t => cats.has(t.cat));
+  if (!pool.length) pool = DB.topics;
+  const words = shuffle(pool.filter(t => t.cat === 'Words').map(t => t.id));
+  const rest = shuffle(pool.filter(t => t.cat !== 'Words').map(t => t.id));
+  if (!rest.length || !words.length) return [...rest, ...words];
+  const deck = [];
+  while (rest.length) {
+    deck.push(...rest.splice(0, 3));
+    if (words.length) deck.push(words.pop());
+  }
+  return deck;
+}
+
+function hostStart() {
+  S.deck = makeDeck();
   S.players.forEach(p => Object.assign(p, { hearts: S.settings.hearts, bar: 0, score: 0, alive: true, spectator: false, best: null, out: 0 }));
   S.round = 0;
   S.winner = null;
@@ -234,11 +262,13 @@ function hostStart() {
 }
 
 function hostNewTopic() {
-  if (!S.deck.length) S.deck = shuffle(DB.topics.map(t => t.id));
+  if (!S.deck.length) S.deck = makeDeck();
   const id = S.deck.shift();
   const t = DB.byId.get(id);
   S.round++;
-  S.topic = { id, title: t.title, emoji: t.emoji, cat: t.cat, total: t.answers.length };
+  S.topic = { id, title: t.title, emoji: t.emoji, cat: t.cat, total: t.n };
+  loadTopic(id);
+  if (S.deck[0]) setTimeout(() => loadTopic(S.deck[0]), 4000); // next topic, ahead of time
   S.used = [];
   S.missed = null;
   S.lapEnd = null;
@@ -294,7 +324,11 @@ function hostStartTurn(pid) {
 
 function hostAnswer(from, text) {
   if (S.phase !== 'turn' || S.turn.pid !== from) return reject(from, 'wait', text);
-  const idx = topicIndex(S.topic.id);
+  const idx = readyIndex(S.topic.id);
+  if (!idx) { // answers still downloading: check once they arrive
+    const topic = S.topic.id;
+    return loadTopic(topic).then(() => { if (S.topic?.id === topic) hostAnswer(from, text); }, () => reject(from, 'nope', text));
+  }
   const i = findAnswer(idx, text);
   if (i < 0) return reject(from, 'nope', text);
   const prev = S.used.find(u => u.i === i);
@@ -310,9 +344,9 @@ function hostAnswer(from, text) {
     if (p.hearts < S.settings.hearts + 2) { p.hearts++; bonus = true; }
   }
   if (!p.best || tier > p.best.tier) p.best = { tier, label: idx.topic.answers[i][0], topic: S.topic.title };
-  S.used.push({ i, by: from, tier });
+  S.used.push({ i, by: from, tier, a: idx.topic.answers[i][0] });
   S.topicTurns++;
-  S.ev = { n: S.ev.n + 1, kind: 'ok', pid: from, i, tier, pts, bonus };
+  S.ev = { n: S.ev.n + 1, kind: 'ok', pid: from, i, tier, pts, bonus, a: idx.topic.answers[i][0] };
   if (S.used.length >= S.topic.total) return hostRecap();
   hostAdvance(from);
 }
@@ -342,13 +376,20 @@ function hostAfterBoom() {
 }
 
 function hostRecap() {
-  const t = DB.byId.get(S.topic.id);
-  const usedSet = new Set(S.used.map(u => u.i));
-  const unsaid = t.answers.map((a, i) => i).filter(i => !usedSet.has(i));
-  const common = unsaid.slice(0, 5);
-  const rare = unsaid.filter(i => t.answers[i][1] >= 3);
-  const pick = rare.length ? rare[Math.floor(Math.random() * Math.min(rare.length, 40))] : null;
-  S.missed = pick != null && !common.includes(pick) ? [...common, pick] : common;
+  const t = readyIndex(S.topic.id)?.topic;
+  S.missed = [];
+  if (t) {
+    const usedSet = new Set(S.used.map(u => u.i));
+    const common = [], rare = [];
+    for (let i = 0; i < t.answers.length && (common.length < 5 || rare.length < 40); i++) {
+      if (usedSet.has(i)) continue;
+      if (common.length < 5) common.push(i);
+      else if (t.answers[i][1] >= 3) rare.push(i);
+    }
+    const pick = rare.length ? rare[Math.floor(Math.random() * rare.length)] : null;
+    // send the names themselves: guests never download the answer list
+    S.missed = (pick != null ? [...common, pick] : common).map(i => [t.answers[i][0], t.answers[i][1]]);
+  }
   S.phase = 'recap';
   H.phaseEndsAt = Date.now() + 6000;
   commit();
@@ -390,6 +431,7 @@ function clientCheckHost() {
   H.turnEndsAt = Date.now() + Math.max(1500, turnEndsLocal - performance.now());
   H.phaseEndsAt = S.phase === 'turn' || S.phase === 'lobby' || S.phase === 'over' ? 0 : Date.now() + 1500;
   toast('The host left — you are now hosting');
+  if (S.topic) loadTopic(S.topic.id);
   commit();
 }
 
@@ -450,7 +492,7 @@ function renderHome(err) {
         </div>
         <button class="btn ghost" id="solo">Practice solo</button>
       </section>
-      <p class="foot">Answers come from <a href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a> and open word lists. ${DB ? DB.topics.length + ' topics · ' + DB.topics.reduce((s, t) => s + t.answers.length, 0).toLocaleString() + ' answers' : ''}</p>
+      <p class="foot">Answers come from <a href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a> and open word lists. ${DB ? DB.topics.length + ' topics · ' + DB.total.toLocaleString() + ' answers' : ''}</p>
     </div>`;
   const nameEl = $('#name');
   nameEl.oninput = () => { me.name = nameEl.value.trim(); saveMe(); };
@@ -701,9 +743,8 @@ function updateGame(prev) {
   if (prev?.topic?.id !== S.topic?.id) { game.feed.innerHTML = ''; game.feedN = 0; }
 
   // feed of accepted answers this topic
-  const t = S.topic && DB.byId.get(S.topic.id);
-  if (t && S.used.length > game.feedN) {
-    for (const u of S.used.slice(game.feedN)) addFeed(t.answers[u.i][0], u.tier, P(u.by));
+  if (S.topic && S.used.length > game.feedN) {
+    for (const u of S.used.slice(game.feedN)) addFeed(u.a, u.tier, P(u.by));
     game.feedN = S.used.length;
   }
 
@@ -711,7 +752,7 @@ function updateGame(prev) {
   if (S.ev && S.ev.n !== lastEv) {
     const firstSync = lastEv === 0 && prev == null;
     lastEv = S.ev.n;
-    if (!firstSync) playEvent(S.ev, t);
+    if (!firstSync) playEvent(S.ev);
   }
 
   const myTurn = S.phase === 'turn' && S.turn.pid === me.id;
@@ -778,7 +819,7 @@ function renderStarProgress() {
   }
 }
 
-function playEvent(ev, t) {
+function playEvent(ev) {
   if (ev.kind === 'ok') {
     const p = P(ev.pid);
     sfx('ok', ev.tier);
@@ -800,7 +841,7 @@ function playEvent(ev, t) {
     }
     if (ev.pid === me.id) game.input.value = '';
     game.star.classList.remove('gulp'); void game.star.offsetWidth; game.star.classList.add('gulp');
-    if (ev.tier >= 3 && t) toast(`${p?.name} found ${ev.tier === 3 ? 'an' : 'a'} ${TIER_NAMES[ev.tier]} one: ${t.answers[ev.i][0]}!`);
+    if (ev.tier >= 3 && ev.a) toast(`${p?.name} found ${ev.tier === 3 ? 'an' : 'a'} ${TIER_NAMES[ev.tier]} one: ${ev.a}!`);
   } else if (ev.kind === 'boom') {
     sfx('boom');
     const fx = $('.boom-fx');
@@ -837,7 +878,6 @@ function shake() {
 // ───────────────────────── overlays ─────────────────────────
 function renderOverlay(prev) {
   const ov = $('.overlay');
-  const t = S.topic && DB.byId.get(S.topic.id);
   if (S.phase === 'intro') {
     if (prev?.phase === 'intro' && prev?.topic?.id === S.topic.id) return;
     ov.hidden = false;
@@ -850,7 +890,7 @@ function renderOverlay(prev) {
     if (prev?.phase === 'recap') return;
     ov.hidden = false;
     ov.className = 'overlay recap';
-    const miss = (S.missed || []).map(i => t.answers[i]);
+    const miss = S.missed || [];
     ov.innerHTML = `<div class="card pop-in"><div class="lbl">${esc(S.topic.title)}</div><h2>Missed in orbit</h2>
       <div class="missed">${miss.map(a => `<span class="chip-ans t${a[1]}">${esc(a[0])}<em>${TIER_NAMES[a[1]]}</em></span>`).join('') || '<p class="muted">You found every single one! 🤯</p>'}</div>
       <p class="muted">Next topic coming up…</p></div>`;
