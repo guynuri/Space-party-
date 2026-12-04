@@ -124,8 +124,11 @@ function tierFor(rank, n) {
   const sh = shares(n);
   let edge = 0;
   for (let t = 0; t < 4; t++) { edge += sh[t] * n; if (rank < Math.round(edge)) return t; }
-  return 4;
+  // Legendary is at most the 3 least-known answers of a topic; the rest of that band counts as Epic
+  const legendary = Math.min(MAX_LEGENDARY, Math.round(sh[4] * n));
+  return rank >= n - legendary ? 4 : 3;
 }
+const MAX_LEGENDARY = 3;
 
 // ---------- Wikidata topics ----------
 // A Latin species name: two or three words whose last word ends like Latin and isn't an English word
