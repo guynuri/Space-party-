@@ -128,7 +128,14 @@ function tierFor(rank, n) {
 }
 
 // ---------- Wikidata topics ----------
-const LATIN = /^[A-Z][a-z]+( [a-z]+)*( [a-z]+(us|um|a|is|ae|i|e|ens|ix|ax|ex|o))$/;
+// A Latin species name: two or three words whose last word ends like Latin and isn't an English word
+// ("Allium sativum", "Ursus maritimus"; not "water buffalo" or "sweet potato").
+const isLatin = l => {
+  if (!/^[A-Za-z][a-z]+( [a-z]+){1,2}$/.test(l)) return false;
+  const last = l.split(' ').pop();
+  loadWords();
+  return /(us|um|a|is|ae|i|e|ens|ix|ax|ex|o)$/.test(last) && !WORDS.has(last);
+};
 function buildWikidataTopic(t) {
   const json = fetchTopic(t);
   if (!json) return null;
@@ -146,8 +153,8 @@ function buildWikidataTopic(t) {
       .map(a => cleanLabel(a, t))
       .filter(a => norm(a).length >= (t.minAlt ?? 3) && !/^Q\d+$/.test(a));
     // Plants and animals are often labelled by their Latin name ("Allium sativum"); show the common name (garlic).
-    if (t.taxa && LATIN.test(label)) {
-      const common = alts.find(a => !LATIN.test(a) && /^[a-z][a-z' -]+$/i.test(a) && a.split(' ').length <= 3);
+    if (t.taxa && isLatin(label)) {
+      const common = alts.find(a => !isLatin(a) && /^[a-z][a-z' -]+$/i.test(a) && a.split(' ').length <= 3);
       if (common) { alts.push(label); label = common; key = norm(label); if (t.exclude && t.exclude.test(label)) continue; }
     }
     if (t.surname) {
