@@ -212,7 +212,38 @@ function buildWikidataTopic(t) {
       if (extra.length) { answers[idx][2] = [...(answers[idx][2] || []), ...extra]; }
     });
   }
+  // Hebrew names (נועה קירל, צרפת, תל אביב) for every answer that has one, so it can be typed on a Hebrew keyboard.
+  const he = hebrewLabels(t, items.flatMap(i => i.qids));
+  if (he) {
+    const taken = new Set();
+    answers.forEach(a => { taken.add(norm(a[0])); (a[2] || []).forEach(x => taken.add(x)); });
+    items.forEach((i, idx) => {
+      const extra = [];
+      for (const raw of new Set(i.qids.flatMap(q => he[q] || []))) {
+        const k = norm(cleanLabel(raw, t));
+        if (k.length < 2 || taken.has(k)) continue;
+        taken.add(k);
+        extra.push(k);
+      }
+      if (extra.length) answers[idx][2] = [...(answers[idx][2] || []), ...extra];
+    });
+  }
   return { id: t.id, title: t.title, cat: t.cat, emoji: t.emoji, answers };
+}
+
+// Hebrew labels and aliases for a topic's items, fetched by ID in batches: { qid: [names] }
+function hebrewLabels(t, qids) {
+  const file = CACHE + 'he-' + t.id + '.json';
+  if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'));
+  const out = {};
+  for (let b = 0; b < qids.length; b += 5000) {
+    const json = qlever(`SELECT ?item ?l WHERE { VALUES ?item { ${qids.slice(b, b + 5000).map(q => 'wd:' + q).join(' ')} }
+  { ?item rdfs:label ?l } UNION { ?item skos:altLabel ?l } FILTER(LANG(?l) = "he") }`, null);
+    if (!json) return null;   // don't cache a partial result
+    for (const r of json.results.bindings) (out[r.item.value.split('/').pop()] ||= []).push(r.l.value);
+  }
+  writeFileSync(file, JSON.stringify(out));
+  return out;
 }
 
 // ---------- word-pattern topics ----------

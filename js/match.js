@@ -6,8 +6,8 @@ export function norm(s) {
     .toLowerCase()
     .replace(/ß/g, 'ss').replace(/æ/g, 'ae').replace(/ø/g, 'o').replace(/ł/g, 'l').replace(/đ/g, 'd').replace(/ı/g, 'i')
     .replace(/&/g, ' and ')
-    .replace(/['’`".,!?:;()\[\]{}]/g, '')
-    .replace(/[-_/·•]/g, ' ')
+    .replace(/['’`".,!?:;()\[\]{}\u05F3\u05F4]/g, '')   // incl. Hebrew geresh/gershayim
+    .replace(/[-_/·•\u05BE]/g, ' ')                        // incl. Hebrew maqaf
     .replace(/^(the|a|an) /, '')
     .replace(/\s+/g, ' ')
     .trim();

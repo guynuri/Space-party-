@@ -50,7 +50,7 @@ document.addEventListener('scroll', () => { if (window.scrollY) window.scrollTo(
 })();
 
 // Bump on every deploy that changes what phones send each other.
-const APP_VERSION = 4;
+const APP_VERSION = 5;
 
 // ───────────────────────── data ─────────────────────────
 let DB = null;
@@ -482,7 +482,7 @@ function renderHome(err) {
       </header>
       <section class="card">
         <label class="lbl" for="name">Your name</label>
-        <input id="name" class="field" maxlength="14" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Space cadet" value="${esc(me.name)}">
+        <input id="name" class="field" dir="auto" maxlength="14" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Space cadet" value="${esc(me.name)}">
         <div class="lbl">Pick your critter</div>
         <div class="critter-grid">
           ${CRITTERS.map((c, i) => `<button class="critter-pick ${c.id === me.critter ? 'on' : ''}" data-id="${c.id}" aria-label="${c.name}">${critterSVG(c.id, COLORS[i])}<span>${c.name}</span></button>`).join('')}
@@ -634,7 +634,7 @@ function mountGame() {
     </section>
     <div class="status"></div>
     <form class="dock" autocomplete="off">
-      <input id="answer" class="answer" type="text" inputmode="text" enterkeyhint="send"
+      <input id="answer" class="answer" type="text" dir="auto" inputmode="text" enterkeyhint="send"
         autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" maxlength="60" placeholder="Type an answer…">
       <button class="send" type="submit" aria-label="Send">➤</button>
     </form>

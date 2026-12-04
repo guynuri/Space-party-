@@ -114,6 +114,13 @@ export const TOPICS = [
   { id: 'olympic-sports', title: 'Olympic sports', cat: 'Sports', emoji: '🥇', q: `?item wdt:P31 wd:Q212434 .`, exclude: /^(art|English boxing|Judo as a sport)$/i },
   { id: 'f1-champions', title: 'Formula One world champions', cat: 'Sports', emoji: '🏎️', q: `?season wdt:P3450 wd:Q1968 ; wdt:P1346 ?item . ?item wdt:P31 wd:Q5 .`, surname: true },
   { id: 'ballon-dor', title: "Ballon d'Or winners", cat: 'Sports', emoji: '⚽', q: `?item wdt:P166 wd:Q166177 .`, surname: true },
+  // ── Israel ───────────────────────
+  { id: 'israeli-singers', title: 'Israeli singers & musicians', cat: 'People', emoji: '🇮🇱', q: `${occ('Q177220', 'Q639669')} ?item wdt:P27 wd:Q801 .`, surname: true },
+  { id: 'israeli-actors', title: 'Israeli actors & actresses', cat: 'People', emoji: '🎭', q: `${occ('Q33999')} ?item wdt:P27 wd:Q801 .`, surname: true },
+  { id: 'israeli-athletes', title: 'Israeli athletes', cat: 'Sports', emoji: '🏅', q: `${occ('Q2066131')} ?item wdt:P27 wd:Q801 .`, surname: true },
+  { id: 'israeli-politicians', title: 'Israeli politicians', cat: 'People', emoji: '🏛️', q: `${occ('Q82955')} ?item wdt:P27 wd:Q801 .`, surname: true },
+  { id: 'israeli-people', title: 'Famous Israelis', cat: 'People', emoji: '✡️', q: `?item wdt:P27 wd:Q801 ; wdt:P31 wd:Q5 .`, surname: true },
+
   // ── Big, broad topics ───────────────────────
   { id: 'actors', title: 'Actors & actresses', cat: 'People', emoji: '🎬', q: occ('Q33999', 'Q10800557'), surname: true },
   { id: 'singers', title: 'Singers', cat: 'People', emoji: '🎤', q: occ('Q177220'), surname: true },
