@@ -49,6 +49,9 @@ document.addEventListener('scroll', () => { if (window.scrollY) window.scrollTo(
   s.innerHTML = html;
 })();
 
+// Bump on every deploy that changes what phones send each other.
+const APP_VERSION = 4;
+
 // ───────────────────────── data ─────────────────────────
 let DB = null;
 // data/index.json lists the topics. A topic's answers (up to tens of thousands) are in data/t/<id>.json;
@@ -109,7 +112,7 @@ async function openRoom(code, asHost) {
   if (asHost) {
     const saved = store.get('settings', {});
     S = {
-      v: 0, code, hostId: me.id, phase: 'lobby',
+      v: 0, ver: APP_VERSION, code, hostId: me.id, phase: 'lobby',
       players: [],
       settings: {
         secs: saved.secs ?? 11, hearts: saved.hearts ?? 3, turns: saved.turns ?? 30, bonus: saved.bonus ?? 30,
@@ -428,6 +431,7 @@ function clientCheckHost() {
   const oldHost = P(S.hostId);
   if (oldHost) oldHost.on = false;
   S.hostId = me.id;
+  S.ver = APP_VERSION;
   H.turnEndsAt = Date.now() + Math.max(1500, turnEndsLocal - performance.now());
   H.phaseEndsAt = S.phase === 'turn' || S.phase === 'lobby' || S.phase === 'over' ? 0 : Date.now() + 1500;
   toast('The host left — you are now hosting');
@@ -443,6 +447,7 @@ function tick() {
 // ───────────────────────── CLIENT: render state ─────────────────────────
 let lastView = null;       // snapshot of the last rendered state (for diffing)
 function applyState(s) {
+  if (!isHost && checkVersion(s.ver, s.code)) return;
   const prev = lastView;
   lastView = structuredClone(s);
   if (!isHost) S = s;        // the host keeps mutating its live copy
@@ -520,6 +525,10 @@ function renderHome(err) {
   };
   $('#join').onclick = join;
   $('#code').onkeydown = e => { if (e.key === 'Enter') join(); };
+  // just reloaded to match the host's newer version: go straight back into the room
+  let rejoin = null;
+  try { rejoin = sessionStorage.getItem('sp-rejoin'); sessionStorage.removeItem('sp-rejoin'); } catch {}
+  if (rejoin && rejoin === code) go(code, false);
 }
 
 function waitForRoom(code) {
@@ -744,7 +753,7 @@ function updateGame(prev) {
 
   // feed of accepted answers this topic
   if (S.topic && S.used.length > game.feedN) {
-    for (const u of S.used.slice(game.feedN)) addFeed(u.a, u.tier, P(u.by));
+    for (const u of S.used.slice(game.feedN)) addFeed(u.a ?? '?', u.tier, P(u.by));
     game.feedN = S.used.length;
   }
 
@@ -933,6 +942,26 @@ function showHowTo() {
 
 // ───────────────────────── toast ─────────────────────────
 let toastT;
+// Every phone in a room must run the same version: they send each other answers in the newest format.
+// A phone that is behind the host reloads itself (once per version); if the host is behind, everyone is told.
+function checkVersion(hostVer = 0, code) {
+  if (hostVer === APP_VERSION) { $('.ver-banner')?.remove(); return false; }
+  if (hostVer > APP_VERSION) {
+    let tried = null;
+    try { tried = sessionStorage.getItem('sp-reload'); sessionStorage.setItem('sp-reload', String(hostVer)); sessionStorage.setItem('sp-rejoin', code || ''); } catch {}
+    if (tried !== String(hostVer)) { location.reload(); return true; }
+  }
+  if (!$('.ver-banner')) {
+    const b = document.createElement('div');
+    b.className = 'ver-banner';
+    b.textContent = hostVer > APP_VERSION
+      ? '⚠️ The host has a newer version. Reload this page to keep playing.'
+      : '⚠️ The host is on an older version of Space Party. Ask them to reload the page.';
+    document.body.appendChild(b);
+  }
+  return false;
+}
+
 function toast(msg) {
   let t = $('.toast');
   if (!t) { t = document.createElement('div'); t.className = 'toast'; document.body.appendChild(t); }

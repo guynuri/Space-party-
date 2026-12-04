@@ -25,7 +25,8 @@ const countriesIn = continent => `?item wdt:P31 wd:Q3624078 ; wdt:P30 wd:${conti
 
 // Broad topics (tens of thousands of answers each)
 const vals = ids => ids.map(c => 'wd:' + c).join(' ');
-const occ = (...ids) => `VALUES ?o { ${vals(ids)} } ?item wdt:P106 ?o ; wdt:P31 wd:Q5 .`;
+// people whose occupation is one of these, or a kind of one (singer-songwriter counts as singer, voice actor as actor)
+const occ = (...ids) => `VALUES ?o { ${vals(ids)} } ?item wdt:P106/wdt:P279* ?o ; wdt:P31 wd:Q5 .`;
 const anyOf = (...ids) => `VALUES ?c { ${vals(ids)} } ?item wdt:P31/wdt:P279* ?c .`;
 const species = (...ids) => `VALUES ?c { ${vals(ids)} } ?item wdt:P105 wd:Q7432 ; wdt:P171* ?c .`;
 
@@ -138,7 +139,7 @@ export const TOPICS = [
   { id: 'golfers', title: 'Golfers', cat: 'Sports', emoji: '⛳', q: occ('Q11303721'), surname: true },
   { id: 'racing-drivers', title: 'Racing drivers', cat: 'Sports', emoji: '🏎️', q: occ('Q378622'), surname: true },
   { id: 'swimmers', title: 'Swimmers', cat: 'Sports', emoji: '🏊', q: occ('Q10843402'), surname: true },
-  { id: 'track-athletes', title: 'Track & field athletes', cat: 'Sports', emoji: '🏃', q: occ('Q11513337'), surname: true },
+  { id: 'track-athletes', title: 'Track & field athletes', cat: 'Sports', emoji: '🏃', q: `?item wdt:P106 wd:Q11513337 ; wdt:P31 wd:Q5 .`, surname: true }, // exact: its sub-occupations include mountaineers
   { id: 'football-clubs', title: 'Football (soccer) clubs', cat: 'Sports', emoji: '🥅', q: `?item wdt:P31 wd:Q476028 .` },
   { id: 'all-sports', title: 'Sports', cat: 'Sports', emoji: '🏅', q: anyOf('Q349'), exclude: /\d{4}|championship|tournament|league|cup$/i },
   { id: 'films-all', title: 'Movies (any film)', cat: 'Movies', emoji: '🍿', q: `?item wdt:P31 wd:Q11424 .` },
@@ -243,7 +244,7 @@ TOPICS.push(
   { id: 'stephen-king', title: 'Stephen King books', cat: 'Books', emoji: '🎈', q: by('Q39829') },
   { id: 'rock-bands', title: 'Rock bands', cat: 'Music', emoji: '🤘', q: `?item wdt:P31 wd:Q5741069 . ${sl(45)}`, max: 600 },
   { id: 'rappers', title: 'Rappers', cat: 'Music', emoji: '🎤', q: `?item wdt:P106 wd:Q2252262 . ${sl(45)}`, surname: false, max: 600, exclude: /^(IShowSpeed|Joaquin Phoenix|Zohran Mamdani|Idris Elba|Kesha|Lisa|Gwen Stefani|Memphis Depay|Carmen Electra|George Floyd|Awkwafina|Ranveer Singh|Andy Samberg|Mike Epps|Jesé Rodríguez|DJ BoBo|Anthony Kiedis|Tyrese Gibson|Janelle Monáe|Nemo|Hyuna|Falco|Becky G)$/ },
-  { id: 'pop-singers', title: 'Pop singers', cat: 'Music', emoji: '🎙️', q: `?item wdt:P106 wd:Q177220 ; wdt:P136 wd:Q37073 . ${sl(55)}`, max: 600, exclude: /^(Scarlett Johansson|Charlotte Rampling|Fred Astaire|Brie Larson|Ryan Gosling|Carlos Alazraqui|Jerry Lewis|Hugh Laurie|Kiefer Sutherland|Anna Kendrick|Debbie Reynolds|Lindsay Lohan|Priyanka Chopra|Emmy Rossum|Jamie Foxx|Kanye West|Drake|Kendrick Lamar|Yoko Ono|Leonard Cohen|Bing Crosby|Dean Martin|Judy Garland|Doris Day)$/ },
+  { id: 'pop-singers', title: 'Pop singers', cat: 'Music', emoji: '🎙️', q: `?item wdt:P106/wdt:P279* wd:Q177220 ; wdt:P136/wdt:P279* wd:Q37073 . ${sl(55)}`, max: 600, exclude: /^(Scarlett Johansson|Charlotte Rampling|Fred Astaire|Brie Larson|Ryan Gosling|Carlos Alazraqui|Jerry Lewis|Hugh Laurie|Kiefer Sutherland|Anna Kendrick|Debbie Reynolds|Lindsay Lohan|Priyanka Chopra|Emmy Rossum|Jamie Foxx|Kanye West|Drake|Kendrick Lamar|Yoko Ono|Leonard Cohen|Bing Crosby|Dean Martin|Judy Garland|Doris Day)$/ },
   { id: 'beatles-albums', title: 'Beatles albums', cat: 'Music', emoji: '💿', q: `?item wdt:P175 wd:Q1299 ; wdt:P31/wdt:P279? wd:Q482994 .` },
   { id: 'operas', title: 'Operas', cat: 'Music', emoji: '🎻', q: `?item wdt:P136|wdt:P31 wd:Q1344 ; wdt:P86 ?comp . ${sl(18)}`, max: 500 },
   { id: 'paintings', title: 'Famous paintings', cat: 'Art', emoji: '🖼️', q: `?item wdt:P31 wd:Q3305213 . ${sl(25)}`, max: 600 },
